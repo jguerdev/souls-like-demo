@@ -1,0 +1,17 @@
+[package]
+name = "fsr3_wgpu"
+version = "0.1.0"
+edition = "2024"
+description = "Safe Rust + wgpu (Vulkan) wrapper around AMD FidelityFX SDK FSR 3.1 Temporal Upscaling (ffx_api + ffx_upscale + ffx_backend_vk)"
+license = "MIT"
+
+[dependencies]
+ash = "0.38"
+thiserror = "2"
+tracing = "0.1"
+wgpu = "30.0.2"
+wgpu-hal = "30.0.2"
+wgpu-types = "30.0.2"
+
+[build-dependencies]
+cc = "1.2"

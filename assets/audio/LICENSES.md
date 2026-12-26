@@ -1,0 +1,28 @@
+# Voice & Audio Asset Licenses (`assets/audio/`)
+
+All human combat vocalizations and cutscene dialogue audio files in `assets/audio/voice/` are sourced from **CC0 1.0 Universal (Public Domain)** real human vocal recordings and bespoke dialogue voice audio produced for *Ashbound*.
+
+## Shipped Runtime Voice Assets (`assets/audio/voice/`)
+
+| Files | Description | Source & License |
+| :--- | :--- | :--- |
+| `grunt_1.wav` – `grunt_4.wav` | Real human male combat exertion grunts (Phases 1 & 2 light/medium swings), formant-preserving bass-baritone deepened (`-2.4` st) with warm chest-resonance EQ and tight onset trim | **Male Grunt/Yelling Sounds** by *Haeldb* (OpenGameArt) — [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `scream_1.wav` – `scream_4.wav` | Real human male fierce battle yells/screams (Phases 1 & 2 heavy strikes & lunges), formant-preserving bass-baritone deepened (`-2.4` st) with warm chest-resonance EQ | **Male Grunt/Yelling Sounds** by *Haeldb* (OpenGameArt) — [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `charge_roar.wav` | Sustained real human male battle roar (unblockable flame-charge specials & Phase 2 awakening), formant-preserving bass-baritone deepened (`-2.4` st) | **Male Grunt/Yelling Sounds** by *Haeldb* (OpenGameArt) — [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `pain_1.wav`, `pain_2.wav` | Real human male pain groans & gasps (parry stagger, poise-break, Riposte impale), formant-preserving bass-baritone deepened (`-2.4` st) | **Grunts - Male Death and Pain** by *TheBardOfBlasphemy* (OpenGameArt) — [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `death.wav` | Real human male defeated death vocalization (`ActionState::Dead`), formant-preserving bass-baritone deepened (`-2.4` st) | **Grunts - Male Death and Pain** by *TheBardOfBlasphemy* (OpenGameArt) — [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `phase3_roar.wav`, `phase3_scream_1.wav` – `phase3_scream_3.wav`, `phase3_grunt_1.wav`, `phase3_grunt_2.wav` | Violent demonic-human Phase 3 vocal evolution: raw real human male screams layered with a deep pitch-shifted sub-voice double, formant-preserving bass-baritone deepening (`-1.9` st), warm chest-resonance EQ, peak overdrive grit, flame undertone, and dark cathedral reverb | Derived from **Male Grunt/Yelling Sounds** by *Haeldb* (OpenGameArt) — [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/) |
+| `cutscene_line.wav` | Spoken Phase 3 transformation cutscene line: *"You made me do this. I need your foams."* — slower, methodical, commanding bass-baritone human male voice (`en-US-ChristopherNeural` with formant-preserving `-2.3` st deepening, deliberate dramatic mid-line pause, warm chest-resonance EQ, and subtle stone-cathedral early reflections, ~4.4 s) | Original dialogue asset generated for *Ashbound* |
+| `prayer_1.wav` – `prayer_6.wav` | Six solemn spoken Paladin prayer lines (*"Our father in heaven"*, *"Hallowed be thy name"*, *"May your kingdom come"*, *"Lead us not into temptation"*, *"Deliver us from the evil one"*, *"May your will be done"*) — noble male voice (`Piper en_GB-alan-medium` with warm sanctuary EQ, subtle stone early reflections, and tight <=10 ms onset trim, 44.1 kHz mono 16-bit PCM) | Original voice assets generated for *Ashbound* using open-source Piper neural TTS |
+
+## Upstream CC0 Sources
+
+1. **Haeldb — Male Grunt/Yelling Sounds**
+   - **URL:** https://opengameart.org/content/male-gruntyelling-sounds
+   - **Archive:** `https://opengameart.org/sites/default/files/yelling%20sounds.zip`
+   - **License:** CC0 1.0 Universal (Public Domain)
+
+2. **TheBardOfBlasphemy — Grunts - Male Death and Pain**
+   - **URL:** https://opengameart.org/content/grunts-male-death-and-pain
+   - **File:** `https://opengameart.org/sites/default/files/death%20pain%20grunts.wav`
+   - **License:** CC0 1.0 Universal (Public Domain)

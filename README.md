@@ -1,0 +1,53 @@
+# Ashbound — Warden of the Ruined Sanctuary
+
+A mechanics-first, 3D third-person Souls-like single-boss prototype built in **Rust** with **Bevy `0.20.1`** and **Avian3D `0.8.0`**, pitting you against **Vaelor, the Ashbound Warden** inside a moonlit Gothic sanctuary.
+
+## Quickstart
+
+### 1. Optional: Fetch CC0 Poly Haven 2K PBR Textures
+The game compiles and runs out-of-the-box with procedural PBR textures and articulated dark-iron armored knight rigs. To download free CC0 2K Poly Haven stone/iron PBR textures and sky HDRI:
+```bash
+python3 scripts/fetch_assets.py
+```
+
+### 2. Play (Fast Incremental Link with `lld` + `dev_dynamic`)
+```bash
+cargo run --features dev_dynamic
+```
+
+### 3. Automated Headless & Rendered Smoke Tests
+```bash
+# Headless 600-tick synthetic duel against Vaelor + full combat trace JSONL
+cargo run --features dev_dynamic -- --headless --smoke-ticks 600 --combat-trace
+
+# Full Vulkan PBR windowed render check (180 frames)
+cargo run --features dev_dynamic -- --smoke-frames 180
+```
+
+### 4. Verification Suite
+```bash
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+## Controls (Simultaneous KB+M & Gamepad Hot-Swap)
+
+| Action | Keyboard + Mouse | Gamepad (Xbox / DualSense) |
+| :--- | :--- | :--- |
+| **Move** | `W A S D` | Left Stick |
+| **Camera** | Mouse Move (`Click` captures, `Esc` releases) | Right Stick |
+| **Dodge Roll (Tap `< 0.22s`)** | `Space` (tap) | `B` / `Circle` (tap) |
+| **Sprint (Hold `>= 0.22s`)** | `Left Shift` or hold `Space` | `B` / `Circle` (hold) |
+| **Light Attack / Riposte** | `Left Mouse Button` | `RB` / `R1` |
+| **Heavy Attack** | `Right Mouse Button` | `RT` / `R2` |
+| **Timed Parry (`0.07–0.28s`)** | `F` or `Tab` | `LT` / `L2` |
+| **Toggle Lock-On** | `Q` or `Middle Mouse` | `R3` (Right Stick Press) |
+| **Healing Flask (5 charges)** | `R` or `E` | `X` / `Square` |
+| **Instant Rematch (on End)** | `Enter` or `Space` | `A` / `Cross` or `Start` |
+| **Debug & Hitbox Gizmos** | `F3` (Overlay + Hitboxes), `F4` (Combat Log Feed) | `Select` / `Share` (`F3`) |
+
+## Combat Tuning & Logs
+- **Data-Driven Configs:** `assets/config/combat.ron` and `assets/config/moves.ron`
+- **Runtime Log:** `logs/ashbound.log` (non-blocking rolling plain-text log)
+- **Combat Flight Recorder:** `logs/combat_events.jsonl` (tick-indexed JSONL event trace including near-miss parry/roll timing diagnostics)
