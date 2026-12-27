@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::audio::{
-    AddAudioSource, ChannelCount, Decodable, PlaybackMode, Sample, SampleRate, Source, Volume,
+    AddAudioSource, AudioSink, AudioSinkPlayback, ChannelCount, Decodable, PlaybackMode, Sample,
+    SampleRate, Source, Volume,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -17,12 +18,31 @@ use crate::combat::damage::{
     RipostePulloutMessage, StaggeredMessage,
 };
 use crate::combat::state::{
-    ActionState, AttackId, BossCutsceneBeat, BossCutsceneBeatMessage, CombatantRole,
+    ActionState, AttackId, BossCutsceneBeat, BossCutsceneBeatMessage, BossCutsceneState,
+    BossCutsceneSwordMessage, CombatantRole, CutsceneSwordEvent, PHASE3_CUTSCENE_DURATION_S,
 };
 use crate::combat::{
     DodgeStartedMessage, FlameIgnitionMessage, HealEmptyMessage, ParryStartedMessage,
     PrayerSpokenMessage, SwingReleaseMessage, SwingStartedMessage,
 };
+
+mod cutscene_music;
+pub use cutscene_music::{
+    synth_phase3_cutscene_music, synth_sword_plant_stone, synth_sword_pull_ignite,
+};
+
+/// Optional external Phase 3 cutscene score; the procedural score is used when absent.
+pub const PHASE3_CUTSCENE_MUSIC_PATH: &str = "assets/audio/music/phase3_cutscene.wav";
+
+/// Nominal playback gain of the cutscene score (kept well under the spoken line).
+pub const CUTSCENE_MUSIC_BASE_VOLUME: f32 = 0.50;
+
+/// Marks the single live cutscene music entity so volume tracks live [`AudioSettings`] and an
+/// instant rematch can despawn it.
+#[derive(Component, Debug, Clone, Copy)]
+pub struct CutsceneMusicPlayer {
+    pub base_volume: f32,
+}
 
 /// Canonical disk paths for all 6 spoken Paladin prayer voice clips (`prayer_1.wav`..`prayer_6.wav`),
 /// ordered 1:1 with [`crate::combat::PRAYER_LINES`].
@@ -421,6 +441,9 @@ struct CombatSfxLibrary {
     heal_chime: Handle<ProceduralPcmSfx>,
     heal_empty: Handle<ProceduralPcmSfx>,
     phase2_roar: Handle<ProceduralPcmSfx>,
+    phase3_cutscene_music: Handle<ProceduralPcmSfx>,
+    sword_plant_stone: Handle<ProceduralPcmSfx>,
+    sword_pull_ignite: Handle<ProceduralPcmSfx>,
 }
 
 /// Procedural Souls combat audio plugin (windowed mode only; silent no-op in headless).
@@ -433,7 +456,10 @@ impl Plugin for CombatAudioPlugin {
             .add_message::<TestAudioSoundMessage>()
             .add_audio_source::<ProceduralPcmSfx>()
             .add_systems(Startup, setup_combat_sfx)
-            .add_systems(Update, play_combat_sfx_system);
+            .add_systems(
+                Update,
+                (play_combat_sfx_system, sync_cutscene_music_system).chain(),
+            );
     }
 }
 
@@ -599,6 +625,15 @@ fn setup_combat_sfx(mut commands: Commands, mut assets: ResMut<Assets<Procedural
         heal_chime: assets.add(synth_heal_chime()),
         heal_empty: assets.add(synth_heal_empty_clink()),
         phase2_roar: assets.add(synth_phase2_roar()),
+        phase3_cutscene_music: assets.add(if Path::new(PHASE3_CUTSCENE_MUSIC_PATH).exists() {
+            load_wav_or_fallback(PHASE3_CUTSCENE_MUSIC_PATH, || {
+                synth_phase3_cutscene_music(PHASE3_CUTSCENE_DURATION_S)
+            })
+        } else {
+            synth_phase3_cutscene_music(PHASE3_CUTSCENE_DURATION_S)
+        }),
+        sword_plant_stone: assets.add(synth_sword_plant_stone()),
+        sword_pull_ignite: assets.add(synth_sword_pull_ignite()),
     };
     commands.insert_resource(lib);
     info!(
@@ -627,7 +662,9 @@ struct CombatAudioReaders<'w, 's> {
     heal_empty: MessageReader<'w, 's, HealEmptyMessage>,
     phase: MessageReader<'w, 's, BossPhaseTransitionMessage>,
     cutscene_beat: MessageReader<'w, 's, BossCutsceneBeatMessage>,
+    cutscene_sword: MessageReader<'w, 's, BossCutsceneSwordMessage>,
     test_sound: MessageReader<'w, 's, TestAudioSoundMessage>,
+    music_q: Query<'w, 's, Entity, With<CutsceneMusicPlayer>>,
 }
 
 /// Spawns auto-despawning one-shot `AudioPlayer` entities in response to combat & cutscene messages.
@@ -676,6 +713,24 @@ fn play_combat_sfx_system(
     for ev in events.cutscene_beat.read() {
         match ev.beat {
             BossCutsceneBeat::KneelDialogue => {
+                // Dark cathedral score under the spoken line (single instance; tracked for
+                // live volume sync and instant-rematch despawn).
+                for e in &events.music_q {
+                    commands.entity(e).despawn();
+                }
+                commands.spawn((
+                    CutsceneMusicPlayer {
+                        base_volume: CUTSCENE_MUSIC_BASE_VOLUME,
+                    },
+                    AudioPlayer(lib.phase3_cutscene_music.clone()),
+                    PlaybackSettings {
+                        mode: PlaybackMode::Despawn,
+                        volume: Volume::Linear(
+                            audio_settings.effective_sfx_volume(CUTSCENE_MUSIC_BASE_VOLUME),
+                        ),
+                        ..default()
+                    },
+                ));
                 spawn_sfx(&mut commands, lib.boss_cutscene_line.clone(), 0.96);
                 vocal.next_allowed_time_s = now + 5.00;
             }
@@ -695,11 +750,26 @@ fn play_combat_sfx_system(
             }
             BossCutsceneBeat::MuscularAscension => {
                 spawn_sfx(&mut commands, lib.boss_phase3_roar.clone(), 0.98);
-                spawn_sfx(&mut commands, lib.flame_charge_ignite.clone(), 0.92);
                 spawn_sfx(&mut commands, lib.earth_shatter_boom.clone(), 0.86);
                 vocal.next_allowed_time_s = now + 2.40;
             }
+            BossCutsceneBeat::SwordPullAndIgnite => {
+                // Steel-on-stone extraction screech building to the roaring inferno whoosh.
+                spawn_sfx(&mut commands, lib.sword_pull_ignite.clone(), 0.98);
+                vocal.next_allowed_time_s = now + 1.20;
+            }
             _ => {}
+        }
+    }
+
+    for ev in events.cutscene_sword.read() {
+        match ev.event {
+            CutsceneSwordEvent::PlantImpact => {
+                spawn_sfx(&mut commands, lib.sword_plant_stone.clone(), 1.0);
+            }
+            CutsceneSwordEvent::Extraction => {
+                spawn_sfx(&mut commands, lib.flame_charge_ignite.clone(), 0.92);
+            }
         }
     }
 
@@ -926,6 +996,29 @@ fn play_combat_sfx_system(
 
     for _ in events.test_sound.read() {
         spawn_sfx(&mut commands, lib.heal_chime.clone(), 0.72);
+    }
+}
+
+/// Keeps the cutscene score synced with live [`AudioSettings`] (mute / master / SFX volume) and
+/// despawns it the instant the cutscene stops (rematch reset or natural end).
+fn sync_cutscene_music_system(
+    mut commands: Commands,
+    settings: Res<AudioSettings>,
+    cutscene: Option<Res<BossCutsceneState>>,
+    mut music_q: Query<(Entity, &CutsceneMusicPlayer, Option<&mut AudioSink>)>,
+) {
+    let active = cutscene.as_deref().map(|c| c.active);
+    for (e, music, sink) in &mut music_q {
+        if active == Some(false) {
+            commands.entity(e).despawn();
+            continue;
+        }
+        if let Some(mut sink) = sink {
+            let want = settings.effective_sfx_volume(music.base_volume);
+            if (sink.volume().to_linear() - want).abs() > 1e-4 {
+                sink.set_volume(Volume::Linear(want));
+            }
+        }
     }
 }
 

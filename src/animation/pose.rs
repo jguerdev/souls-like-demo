@@ -7,7 +7,8 @@ use crate::animation::locomotion::{LocomotionAnimState, evaluate_locomotion_pose
 use crate::combat::state::{
     ActionState, AttackId, CombatConfig, HitReaction, MoveTable, PHASE3_CUTSCENE_ASCENSION_S,
     PHASE3_CUTSCENE_BEAT1_END_S, PHASE3_CUTSCENE_CAMERA_RETURN_S, PHASE3_CUTSCENE_RIP_CUIRASS_S,
-    PHASE3_CUTSCENE_RIP_LEFT_S, PHASE3_CUTSCENE_RIP_RIGHT_S,
+    PHASE3_CUTSCENE_RIP_LEFT_S, PHASE3_CUTSCENE_RIP_RIGHT_S, PHASE3_CUTSCENE_SWORD_PLANT_S,
+    PHASE3_CUTSCENE_SWORD_PULL_S, PHASE3_SWORD_EXTRACT_S, PHASE3_SWORD_PLANT_IMPACT_S,
 };
 
 /// Full evaluated combat pose and reactive PBR emissive state shared 1:1 between
@@ -1273,16 +1274,17 @@ pub fn evaluate_combatant_pose_with_locomotion(
             weapon_emissive = LinearRgba::new(5.0 * roar + 1.5, 1.4 * roar + 0.3, 0.2, 1.0);
         }
         ActionState::Phase3Cutscene { elapsed, duration } => {
-            // Choreographed Extended 4-Beat Phase 3 Transformation Cutscene (12.8s):
-            //   Beat 1 (0.0..5.2s): Drop heavily onto both knees, plant greatsword, bow head, pause,
-            //     and deliver the slow, methodical line "You made me do this. I need your foams."
-            //   Beat 2a (5.2..6.2s): Grab left shoulder & deliberately wrench off left pauldron.
-            //   Beat 2b (6.2..7.2s): Grab right shoulder & deliberately wrench off right pauldron.
-            //   Beat 2c (7.2..8.4s): Both hands clamp & tear iron cuirass outward from sternum.
-            //   Beat 3 (8.4..11.4s): Surge upright into towering bare-chested dark-skinned Phase 3
-            //     form, roar skyward, flip blazing greatsword into permanent reverse grip & erupt.
-            //   Beat 4 (11.4..12.8s): Settle smoothly into reverse-grip Phase 3 stalking guard as
-            //     camera blends back behind Player at PLAYER_SPAWN_POS.
+            // Choreographed Extended 8-Beat Phase 3 Transformation Cutscene (18.2s):
+            //   0.0..5.2s  KneelDialogue: Drop heavily onto both knees, bow head, deliver line.
+            //   5.2..7.4s  SwordPlant: Raise greatsword two-handed, drive point-down into stone, release.
+            //   7.4..8.8s  RipLeftPauldron: Wrench off left iron pauldron (both hands empty).
+            //   8.8..10.2s RipRightPauldron: Wrench off right iron pauldron (both hands empty).
+            //   10.2..12.0s RipCuirass: Clamp sternum with strain tremor & tear cuirass open.
+            //   12.0..14.0s MuscularAscension: Surge upright into bare-chested Phase 3 form & roar
+            //               (buried sword stays dark/smoldering).
+            //   14.0..16.8s SwordPullAndIgnite: Lean forward, grip buried hilt, rip blade free into
+            //               permanent reverse grip as it erupts into roaring flames.
+            //   16.8..18.2s CameraReturn: Settle into Phase 3 stalking guard as camera glides back.
             if elapsed < PHASE3_CUTSCENE_BEAT1_END_S {
                 let drop = smoothstep((elapsed / 0.95).clamp(0.0, 1.0));
                 let breathe = (elapsed * 2.6).sin() * 0.035 * drop;
@@ -1331,11 +1333,77 @@ pub fn evaluate_combatant_pose_with_locomotion(
                 right_shin_rot = Quat::from_rotation_x(lerpf(-0.10, -1.92, drop));
                 cape_rot = Quat::from_rotation_x(lerpf(0.10, 0.36, drop));
                 // Embers dim briefly while kneeling before erupting later
-                ember_core_emissive = LinearRgba::new(7.5, 1.8, 0.25, 1.0);
-                weapon_emissive = LinearRgba::new(1.2, 0.35, 0.06, 1.0);
+                ember_core_emissive = LinearRgba::new(3.5, 0.9, 0.12, 1.0);
+                weapon_emissive = LinearRgba::new(0.35, 0.10, 0.02, 1.0);
                 eye_boost = 1.25 + 0.22 * (elapsed * 4.5).sin().abs();
+            } else if elapsed < PHASE3_CUTSCENE_RIP_LEFT_S {
+                // SwordPlant (5.2..7.4s): raise greatsword two-handed overhead (anticipation),
+                // then drive it point-down into the flagstones (impact at ~45%) and release.
+                let u = ((elapsed - PHASE3_CUTSCENE_SWORD_PLANT_S)
+                    / (PHASE3_CUTSCENE_RIP_LEFT_S - PHASE3_CUTSCENE_SWORD_PLANT_S))
+                    .clamp(0.0, 1.0);
+                let raise = smoothstep((u / 0.22).min(1.0));
+                let slam = strike_whip_curve(((u - 0.22) / 0.23).clamp(0.0, 1.0));
+                let release = smoothstep(((u - 0.45) / 0.30).clamp(0.0, 1.0));
+                let since_impact = (elapsed - PHASE3_SWORD_PLANT_IMPACT_S).max(0.0);
+                let settle_shake = if elapsed >= PHASE3_SWORD_PLANT_IMPACT_S {
+                    (since_impact * 55.0).sin() * 0.04 * (-since_impact * 5.0).exp()
+                } else {
+                    0.0
+                };
+                root_offset = Vec3::new(
+                    0.0,
+                    lerpf(-0.44, -0.40, raise) - 0.10 * slam + 0.08 * release,
+                    lerpf(0.08, 0.02, raise) + 0.10 * slam - 0.06 * release,
+                );
+                torso_rot = Quat::from_euler(
+                    EulerRot::XYZ,
+                    lerpf(-0.46, 0.18, raise) + 0.44 * slam - 0.30 * release + settle_shake,
+                    0.06,
+                    0.0,
+                );
+                head_rot = Quat::from_euler(
+                    EulerRot::XYZ,
+                    lerpf(-0.42, 0.34, raise) - 0.58 * slam + 0.20 * release,
+                    0.0,
+                    0.0,
+                );
+                // Both hands clamp the hilt: raised overhead, then thrust downward.
+                let arm_x = lerpf(0.76, 2.55, raise) - 1.62 * slam + 0.10 * release;
+                right_arm_rot = Quat::from_euler(
+                    EulerRot::XYZ,
+                    arm_x,
+                    lerpf(-0.22, -0.10, raise),
+                    lerpf(0.14, -0.08, raise),
+                );
+                right_forearm_rot = Quat::from_rotation_x(lerpf(0.34, 0.60, raise) - 0.46 * slam);
+                left_arm_rot = Quat::from_euler(
+                    EulerRot::XYZ,
+                    arm_x * 0.98,
+                    lerpf(0.24, 0.10, raise),
+                    lerpf(-0.18, 0.08, raise),
+                );
+                left_forearm_rot = Quat::from_rotation_x(lerpf(0.56, 0.62, raise) - 0.48 * slam);
+                // Sword socket is still in hand until the impact frame; blade points up when raised,
+                // then down (-1.62) into the stone.
+                weapon_rot = Quat::from_rotation_x(lerpf(-1.62, 0.0, raise) - 1.62 * slam);
+                left_leg_rot = Quat::from_rotation_x(1.12);
+                left_shin_rot = Quat::from_rotation_x(-1.96);
+                right_leg_rot = Quat::from_rotation_x(1.06);
+                right_shin_rot = Quat::from_rotation_x(-1.92);
+                cape_rot = Quat::from_rotation_x(0.36 + 0.40 * slam);
+                let flash = if elapsed >= PHASE3_SWORD_PLANT_IMPACT_S {
+                    (-since_impact * 6.0).exp()
+                } else {
+                    0.0
+                };
+                ember_core_emissive =
+                    LinearRgba::new(3.5 + 4.0 * flash, 0.9 + 1.2 * flash, 0.12, 1.0);
+                weapon_emissive =
+                    LinearRgba::new(0.35 + 1.4 * flash, 0.10 + 0.5 * flash, 0.02, 1.0);
+                eye_boost = 1.4 + 0.5 * flash;
             } else if elapsed < PHASE3_CUTSCENE_RIP_RIGHT_S {
-                // Beat 2a (5.2..6.2s): Deliberate heave & wrench off LEFT pauldron
+                // RipLeftPauldron (7.4..8.8s): Deliberate heave & wrench off LEFT pauldron (hands empty)
                 let u = ((elapsed - PHASE3_CUTSCENE_RIP_LEFT_S)
                     / (PHASE3_CUTSCENE_RIP_RIGHT_S - PHASE3_CUTSCENE_RIP_LEFT_S))
                     .clamp(0.0, 1.0);
@@ -1371,11 +1439,11 @@ pub fn evaluate_combatant_pose_with_locomotion(
                 right_leg_rot = Quat::from_rotation_x(lerpf(1.06, 0.88, grab));
                 right_shin_rot = Quat::from_rotation_x(lerpf(-1.92, -1.68, grab));
                 cape_rot = Quat::from_rotation_x(0.42 + 0.35 * rip);
-                ember_core_emissive = LinearRgba::new(14.0, 4.2, 0.65, 1.0);
-                weapon_emissive = LinearRgba::new(2.8, 0.8, 0.14, 1.0);
+                ember_core_emissive = LinearRgba::new(5.0, 1.4, 0.2, 1.0);
+                weapon_emissive = LinearRgba::new(0.30, 0.09, 0.02, 1.0);
                 eye_boost = 1.6 + 0.4 * rip;
             } else if elapsed < PHASE3_CUTSCENE_RIP_CUIRASS_S {
-                // Beat 2b (6.2..7.2s): Deliberate heave & wrench off RIGHT pauldron
+                // RipRightPauldron (8.8..10.2s): Deliberate heave & wrench off RIGHT pauldron (hands empty)
                 let u = ((elapsed - PHASE3_CUTSCENE_RIP_RIGHT_S)
                     / (PHASE3_CUTSCENE_RIP_CUIRASS_S - PHASE3_CUTSCENE_RIP_RIGHT_S))
                     .clamp(0.0, 1.0);
@@ -1410,11 +1478,11 @@ pub fn evaluate_combatant_pose_with_locomotion(
                 right_leg_rot = Quat::from_rotation_x(0.84);
                 right_shin_rot = Quat::from_rotation_x(-1.62);
                 cape_rot = Quat::from_rotation_x(0.55 + 0.40 * rip);
-                ember_core_emissive = LinearRgba::new(19.0, 6.4, 1.1, 1.0);
-                weapon_emissive = LinearRgba::new(4.5, 1.4, 0.24, 1.0);
+                ember_core_emissive = LinearRgba::new(6.5, 2.0, 0.3, 1.0);
+                weapon_emissive = LinearRgba::new(0.30, 0.09, 0.02, 1.0);
                 eye_boost = 1.9 + 0.45 * rip;
             } else if elapsed < PHASE3_CUTSCENE_ASCENSION_S {
-                // Beat 2c (7.2..8.4s): Both arms clamp onto sternum cuirass with heavy strain & tear open!
+                // RipCuirass (10.2..12.0s): Both arms clamp onto sternum cuirass with strain & tear open!
                 let u = ((elapsed - PHASE3_CUTSCENE_RIP_CUIRASS_S)
                     / (PHASE3_CUTSCENE_ASCENSION_S - PHASE3_CUTSCENE_RIP_CUIRASS_S))
                     .clamp(0.0, 1.0);
@@ -1446,89 +1514,155 @@ pub fn evaluate_combatant_pose_with_locomotion(
                 right_leg_rot = Quat::from_rotation_x(lerpf(0.84, 0.52, tear_u));
                 right_shin_rot = Quat::from_rotation_x(lerpf(-1.62, -1.04, tear_u));
                 cape_rot = Quat::from_rotation_x(0.88 + 0.42 * tear_u);
-                ember_core_emissive = LinearRgba::new(26.0, 9.6, 1.9, 1.0);
-                weapon_emissive = LinearRgba::new(7.2, 2.5, 0.42, 1.0);
+                ember_core_emissive = LinearRgba::new(8.0, 2.6, 0.4, 1.0);
+                weapon_emissive = LinearRgba::new(0.30, 0.09, 0.02, 1.0);
                 eye_boost = 2.2 + 0.5 * tear_u;
-            } else if elapsed < PHASE3_CUTSCENE_CAMERA_RETURN_S {
-                // Beat 3 (8.4..11.4s): Surge upright onto feet into bare-chested dark-skinned
-                // Phase 3 form, unleash thunderous roar, then whip & settle the blazing greatsword
-                // into its permanent reverse (icepick / backhand) grip!
+            } else if elapsed < PHASE3_CUTSCENE_SWORD_PULL_S {
+                // MuscularAscension (12.0..14.0s): surge upright into the towering bare-chested
+                // form and roar skyward. Both hands are empty; the sword stays buried and dark.
                 let u = ((elapsed - PHASE3_CUTSCENE_ASCENSION_S)
-                    / (PHASE3_CUTSCENE_CAMERA_RETURN_S - PHASE3_CUTSCENE_ASCENSION_S))
+                    / (PHASE3_CUTSCENE_SWORD_PULL_S - PHASE3_CUTSCENE_ASCENSION_S))
                     .clamp(0.0, 1.0);
-                let rise = smoothstep((u / 0.32).min(1.0));
+                let rise = smoothstep((u / 0.34).min(1.0));
                 let roar_peak = (u * PI).sin().powf(0.70);
-                let settle_grip = smoothstep(((u - 0.58) / 0.42).clamp(0.0, 1.0));
+                let lower = smoothstep(((u - 0.72) / 0.28).clamp(0.0, 1.0));
                 let tremor = (elapsed * 42.0).sin() * 0.032 * roar_peak;
                 root_offset = Vec3::new(0.0, lerpf(-0.22, 0.04, rise), lerpf(0.02, -0.04, rise));
                 torso_rot = Quat::from_euler(
                     EulerRot::XYZ,
-                    lerpf(0.46 * roar_peak, -0.05, settle_grip),
-                    lerpf(tremor, 0.16, settle_grip),
+                    lerpf(0.46 * roar_peak, -0.08, lower),
+                    tremor,
                     0.0,
                 );
                 head_rot = Quat::from_euler(
                     EulerRot::XYZ,
-                    lerpf(0.56 * roar_peak, 0.04, settle_grip),
-                    lerpf(tremor * 1.4, -0.16, settle_grip),
+                    lerpf(0.56 * roar_peak, 0.10, lower),
+                    tremor * 1.4,
                     0.0,
                 );
-                // Right arm raises outward during roar with reverse-held flaming blade flaring clear,
-                // then drops into the commanding low swept-back reverse-grip display!
                 right_arm_rot = Quat::from_euler(
                     EulerRot::XYZ,
                     lerpf(
                         lerpf(0.75, 1.15, rise) * (0.72 + 0.28 * roar_peak),
-                        0.16,
-                        settle_grip,
+                        0.30,
+                        lower,
                     ),
-                    lerpf(0.42, 0.58, settle_grip),
-                    lerpf(0.68 * roar_peak + 0.36, 0.34, settle_grip),
+                    lerpf(0.30, 0.10, lower),
+                    lerpf(0.68 * roar_peak + 0.36, 0.22, lower),
                 );
-                right_forearm_rot = Quat::from_rotation_x(lerpf(0.28, 0.45, settle_grip));
-                weapon_rot = Quat::from_euler(
-                    EulerRot::XYZ,
-                    lerpf(-0.32, -0.66, settle_grip),
-                    lerpf(-0.48, -0.74, settle_grip),
-                    lerpf(0.32, 0.50, settle_grip),
-                );
+                right_forearm_rot = Quat::from_rotation_x(lerpf(0.28, 0.40, lower));
                 left_arm_rot = Quat::from_euler(
                     EulerRot::XYZ,
                     lerpf(
                         lerpf(0.88, 1.42, rise) * (0.65 + 0.35 * roar_peak),
-                        0.48,
-                        settle_grip,
+                        0.30,
+                        lower,
                     ),
-                    lerpf(0.35 * roar_peak, 0.32, settle_grip),
-                    lerpf(1.12 * roar_peak + 0.22, 0.22, settle_grip),
+                    lerpf(-0.35 * roar_peak, -0.10, lower),
+                    lerpf(-(1.12 * roar_peak + 0.22), -0.22, lower),
                 );
-                left_forearm_rot = Quat::from_euler(
-                    EulerRot::XYZ,
-                    lerpf(0.45, 0.84, settle_grip),
-                    lerpf(0.0, -0.40, settle_grip),
-                    0.0,
-                );
+                left_forearm_rot = Quat::from_rotation_x(lerpf(0.45, 0.40, lower));
                 left_leg_rot = Quat::from_rotation_x(lerpf(0.58, 0.14, rise));
                 left_shin_rot = Quat::from_rotation_x(lerpf(-1.10, -0.22, rise));
                 right_leg_rot = Quat::from_rotation_x(lerpf(0.52, -0.12, rise));
                 right_shin_rot = Quat::from_rotation_x(lerpf(-1.04, -0.18, rise));
                 cape_rot = Quat::from_rotation_x(1.10 * roar_peak);
-                let blaze = 1.0 + 0.55 * roar_peak;
+                // Ember cracks flare across the torso; the buried blade stays dark and smoldering.
+                let crack = 0.5 + 0.5 * roar_peak;
                 ember_core_emissive = LinearRgba::new(
-                    38.0 * blaze * p3_flicker,
-                    16.5 * blaze * p3_flicker,
-                    3.8 * blaze,
+                    10.0 + 14.0 * crack,
+                    3.2 + 5.0 * crack,
+                    0.5 + 0.8 * crack,
+                    1.0,
+                );
+                weapon_emissive = LinearRgba::new(0.30, 0.09, 0.02, 1.0);
+                eye_boost = 2.4 + 0.9 * roar_peak;
+            } else if elapsed < PHASE3_CUTSCENE_CAMERA_RETURN_S {
+                // SwordPullAndIgnite (14.0..16.8s): step & lean forward, grip the buried hilt, strain
+                // while the flagstones crack, then rip the blade free into the permanent reverse grip.
+                let u = ((elapsed - PHASE3_CUTSCENE_SWORD_PULL_S)
+                    / (PHASE3_CUTSCENE_CAMERA_RETURN_S - PHASE3_CUTSCENE_SWORD_PULL_S))
+                    .clamp(0.0, 1.0);
+                let extract_u = (PHASE3_SWORD_EXTRACT_S - PHASE3_CUTSCENE_SWORD_PULL_S)
+                    / (PHASE3_CUTSCENE_CAMERA_RETURN_S - PHASE3_CUTSCENE_SWORD_PULL_S);
+                let reach = smoothstep((u / (extract_u * 0.55)).min(1.0));
+                let strain_u = ((u - extract_u * 0.55) / (extract_u * 0.45)).clamp(0.0, 1.0);
+                let whip = strike_whip_curve(((u - extract_u) / 0.16).clamp(0.0, 1.0));
+                let settle = smoothstep(((u - extract_u - 0.16) / 0.50).clamp(0.0, 1.0));
+                let tremor = (elapsed * 47.0).sin() * 0.045 * strain_u * (1.0 - whip);
+                root_offset = Vec3::new(
+                    0.0,
+                    lerpf(0.04, -0.10, reach) + 0.14 * whip - 0.14 * settle,
+                    lerpf(-0.04, -0.20, reach) + 0.10 * whip - 0.10 * settle,
+                );
+                torso_rot = Quat::from_euler(
+                    EulerRot::XYZ,
+                    lerpf(-0.08, 0.62, reach) + 0.10 * strain_u - 1.05 * whip + 0.46 * settle,
+                    lerpf(0.0, 0.14, whip) + tremor,
+                    0.0,
+                );
+                head_rot = Quat::from_euler(
+                    EulerRot::XYZ,
+                    lerpf(0.10, -0.10, reach) - 0.30 * whip + 0.40 * settle,
+                    lerpf(0.0, -0.16, settle) + tremor,
+                    0.0,
+                );
+                // Right hand reaches down to the buried hilt, wrenches up and out, then settles
+                // into the permanent reverse grip.
+                let pre = lerpf(0.30, 1.52, reach);
+                right_arm_rot = Quat::from_euler(
+                    EulerRot::XYZ,
+                    lerpf(pre - 0.55 * whip, 0.12, settle),
+                    lerpf(0.10, 0.58, settle) + 0.30 * whip * (1.0 - settle),
+                    lerpf(0.22 + 0.80 * whip, 0.34, settle),
+                );
+                right_forearm_rot = Quat::from_rotation_x(lerpf(
+                    lerpf(0.40, 0.25, reach) + 0.9 * whip,
+                    0.45,
+                    settle,
+                ));
+                weapon_rot = Quat::from_euler(
+                    EulerRot::XYZ,
+                    lerpf(-0.20, -0.66, settle),
+                    lerpf(-0.30, -0.74, settle),
+                    lerpf(0.20, 0.50, settle),
+                );
+                left_arm_rot = Quat::from_euler(
+                    EulerRot::XYZ,
+                    lerpf(0.30, -0.35, reach) + 0.9 * whip - 0.7 * settle + 0.88 * settle,
+                    lerpf(-0.10, -0.55, reach) + 0.20 * settle,
+                    lerpf(-0.22, -0.60, reach) - 0.30 * whip + 0.82 * settle,
+                );
+                left_forearm_rot = Quat::from_euler(
+                    EulerRot::XYZ,
+                    lerpf(0.40, 0.30, reach) + 0.54 * settle,
+                    lerpf(0.0, -0.40, settle),
+                    0.0,
+                );
+                left_leg_rot = Quat::from_rotation_x(lerpf(0.14, -0.30, reach) + 0.44 * settle);
+                left_shin_rot = Quat::from_rotation_x(lerpf(-0.22, -0.12, reach));
+                right_leg_rot = Quat::from_rotation_x(lerpf(-0.12, 0.52, reach) - 0.64 * settle);
+                right_shin_rot = Quat::from_rotation_x(lerpf(-0.18, -0.70, reach) + 0.50 * settle);
+                cape_rot = Quat::from_rotation_x(0.30 + 1.0 * whip * (1.0 - settle));
+                // Smoldering until extraction, then surge into blazing Phase 3 inferno values.
+                let ignite =
+                    smoothstep(((elapsed - PHASE3_SWORD_EXTRACT_S) / 0.30).clamp(0.0, 1.0));
+                let overshoot = 1.0 + 0.6 * (1.0 - settle) * ignite;
+                ember_core_emissive = LinearRgba::new(
+                    lerpf(14.0, 38.0 * overshoot * p3_flicker, ignite),
+                    lerpf(4.6, 16.5 * overshoot * p3_flicker, ignite),
+                    lerpf(0.7, 3.8 * overshoot, ignite),
                     1.0,
                 );
                 weapon_emissive = LinearRgba::new(
-                    13.5 * blaze * p3_flicker,
-                    5.2 * blaze * p3_flicker,
-                    1.1 * blaze,
+                    lerpf(0.30, 13.5 * overshoot * p3_flicker, ignite),
+                    lerpf(0.09, 5.2 * overshoot * p3_flicker, ignite),
+                    lerpf(0.02, 1.1 * overshoot, ignite),
                     1.0,
                 );
-                eye_boost = 2.6 + 0.9 * roar_peak;
+                eye_boost = 2.6 + 0.9 * (1.0 - settle);
             } else {
-                // Beat 4 (11.4..12.8s): Settle smoothly into Phase 3 reverse-grip stalking guard
+                // CameraReturn (16.8..18.2s): Settle smoothly into Phase 3 reverse-grip stalking guard
                 let u = smoothstep(
                     ((elapsed - PHASE3_CUTSCENE_CAMERA_RETURN_S)
                         / (duration - PHASE3_CUTSCENE_CAMERA_RETURN_S).max(0.01))
@@ -1547,7 +1681,7 @@ pub fn evaluate_combatant_pose_with_locomotion(
                     lerpf(-0.16, -0.18, u),
                     0.0,
                 );
-                right_arm_rot = Quat::from_euler(EulerRot::XYZ, lerpf(0.16, 0.12, u), 0.58, 0.34);
+                right_arm_rot = Quat::from_euler(EulerRot::XYZ, lerpf(0.12, 0.12, u), 0.58, 0.34);
                 right_forearm_rot = Quat::from_rotation_x(0.45);
                 weapon_rot = Quat::from_euler(EulerRot::XYZ, -0.66, -0.74, 0.50);
                 left_arm_rot = Quat::from_euler(EulerRot::XYZ, 0.48, 0.32, 0.22);
@@ -1556,6 +1690,18 @@ pub fn evaluate_combatant_pose_with_locomotion(
                 left_shin_rot = Quat::from_rotation_x(lerpf(-0.22, -0.12, u));
                 right_leg_rot = Quat::from_rotation_x(lerpf(-0.12, -0.06, u));
                 right_shin_rot = Quat::from_rotation_x(lerpf(-0.18, -0.10, u));
+                ember_core_emissive = LinearRgba::new(
+                    lerpf(38.0, 22.0, u) * p3_flicker,
+                    lerpf(16.5, 8.8, u) * p3_flicker,
+                    lerpf(3.8, 1.6, u) * p3_flicker,
+                    1.0,
+                );
+                weapon_emissive = LinearRgba::new(
+                    lerpf(13.5, 3.4, u) * p3_flicker,
+                    lerpf(5.2, 1.05, u) * p3_flicker,
+                    lerpf(1.1, 0.16, u) * p3_flicker,
+                    1.0,
+                );
                 eye_boost = lerpf(2.4, 1.8, u);
             }
         }

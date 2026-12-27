@@ -855,12 +855,12 @@ fn riposte_chest_stab_and_boss_impaled_poses_progress_cleanly() {
 
 /// Verifies Phase 3 Transformation Cutscene triggers cleanly at <= 35% HP, waits for any active
 /// `Riposted` animation, resets Vaelor & Player to their initial arena positions while clearing
-/// lock-on, progresses through all extended 12.8s beats into `phase == 3` (`1.25x` damage), and
+/// lock-on, progresses through all extended 18.2s beats into `phase == 3` (`1.25x` damage), and
 /// resets cleanly back to Phase 1 on rematch.
 #[test]
 fn boss_phase3_cutscene_triggers_at_35_percent_completes_all_beats_and_resets_on_rematch() {
     const {
-        assert!(PHASE3_CUTSCENE_DURATION_S >= 12.0);
+        assert!(PHASE3_CUTSCENE_DURATION_S >= 17.0);
     }
 
     // 1. Direct Phase 1 -> Phase 3 transition at <= 35% HP (waits for Riposted first!)
@@ -960,36 +960,83 @@ fn boss_phase3_cutscene_triggers_at_35_percent_completes_all_beats_and_resets_on
 
     // Step through the entire extended ~12.8s cutscene and verify every beat fires
     let total_ticks = (PHASE3_CUTSCENE_DURATION_S * 60.0).ceil() as usize + 24;
-    let mut seen_beats: HashSet<BossCutsceneBeat> = HashSet::new();
-    seen_beats.insert(BossCutsceneBeat::KneelDialogue);
+    let mut order: Vec<BossCutsceneBeat> = vec![BossCutsceneBeat::KneelDialogue];
+    let mut seen_planted_true = false;
+    let mut planted_false_after_true = false;
+    let mut ignited_before_pull = false;
+    let mut ignited_during_pull = false;
     for _ in 0..total_ticks {
         step_ticks(&mut app, 1);
         let msgs = app.world().resource::<Messages<BossCutsceneBeatMessage>>();
         let mut cursor = msgs.get_cursor();
         for ev in cursor.read(msgs) {
-            seen_beats.insert(ev.beat);
+            if !order.contains(&ev.beat) {
+                order.push(ev.beat);
+            }
+        }
+        let cs = app.world().resource::<BossCutsceneState>();
+        if cs.sword_planted {
+            seen_planted_true = true;
+        } else if seen_planted_true {
+            planted_false_after_true = true;
+        }
+        let beat = cs.current_beat;
+        if cs.sword_ignited {
+            if !order.contains(&BossCutsceneBeat::SwordPullAndIgnite) {
+                ignited_before_pull = true;
+            }
+            if beat == Some(BossCutsceneBeat::SwordPullAndIgnite) {
+                ignited_during_pull = true;
+            }
+        }
+        if cs.sword_planted {
+            assert!(
+                !cs.sword_ignited,
+                "sword cannot be both planted and ignited"
+            );
         }
     }
 
-    for required in [
-        BossCutsceneBeat::KneelDialogue,
-        BossCutsceneBeat::RipLeftPauldron,
-        BossCutsceneBeat::RipRightPauldron,
-        BossCutsceneBeat::RipCuirass,
-        BossCutsceneBeat::MuscularAscension,
-        BossCutsceneBeat::CameraReturn,
-        BossCutsceneBeat::Finished,
-    ] {
-        assert!(
-            seen_beats.contains(&required),
-            "Missing Phase 3 cutscene beat {required:?}"
-        );
-    }
+    assert_eq!(
+        order,
+        vec![
+            BossCutsceneBeat::KneelDialogue,
+            BossCutsceneBeat::SwordPlant,
+            BossCutsceneBeat::RipLeftPauldron,
+            BossCutsceneBeat::RipRightPauldron,
+            BossCutsceneBeat::RipCuirass,
+            BossCutsceneBeat::MuscularAscension,
+            BossCutsceneBeat::SwordPullAndIgnite,
+            BossCutsceneBeat::CameraReturn,
+            BossCutsceneBeat::Finished,
+        ],
+        "all 9 cutscene beats must fire in order"
+    );
+    assert!(
+        seen_planted_true,
+        "sword_planted must flip true after SwordPlant impact"
+    );
+    assert!(
+        planted_false_after_true,
+        "sword_planted must flip back to false at the SwordPullAndIgnite extraction"
+    );
+    assert!(
+        !ignited_before_pull,
+        "sword must not ignite before SwordPullAndIgnite"
+    );
+    assert!(
+        ignited_during_pull,
+        "sword_ignited must flip true during SwordPullAndIgnite"
+    );
 
     let cs = app.world().resource::<BossCutsceneState>();
     assert!(!cs.active, "Cutscene must deactivate once finished");
     assert!(cs.left_pauldron_ripped && cs.right_pauldron_ripped && cs.cuirass_ripped);
     assert!(cs.phase3_form_active);
+    assert!(
+        cs.sword_ignited && !cs.sword_planted,
+        "sword stays ignited for all of Phase 3"
+    );
     assert!((cs.boss_scale_factor - 1.16).abs() < 1e-3);
     assert_eq!(app.world().get::<BossVaelor>(boss_e).unwrap().phase, 3);
 
@@ -1004,6 +1051,7 @@ fn boss_phase3_cutscene_triggers_at_35_percent_completes_all_beats_and_resets_on
     assert!(!cs_after.right_pauldron_ripped);
     assert!(!cs_after.cuirass_ripped);
     assert!(!cs_after.phase3_form_active);
+    assert!(!cs_after.sword_planted && !cs_after.sword_ignited);
     assert!((cs_after.boss_scale_factor - 1.0).abs() < 1e-4);
     assert_eq!(app.world().get::<BossVaelor>(boss_e).unwrap().phase, 1);
     assert!((app.world().get::<DamageMultiplier>(boss_e).unwrap().0 - 1.0).abs() < 1e-4);
@@ -1085,14 +1133,28 @@ fn phase3_signature_moves_are_fair_balanced_synchronized_and_animated() {
         &cfg,
         &def_moves,
     );
-    let beat3 = evaluate_combatant_pose(
-        9.8,
+    let pre_extract = evaluate_combatant_pose(
+        14.6,
         true,
         3,
         1.0,
         0.0,
         &ActionState::Phase3Cutscene {
-            elapsed: 9.8,
+            elapsed: 14.6,
+            duration: PHASE3_CUTSCENE_DURATION_S,
+        },
+        None,
+        &cfg,
+        &def_moves,
+    );
+    let beat3 = evaluate_combatant_pose(
+        15.6,
+        true,
+        3,
+        1.0,
+        0.0,
+        &ActionState::Phase3Cutscene {
+            elapsed: 15.6,
             duration: PHASE3_CUTSCENE_DURATION_S,
         },
         None,
@@ -1101,8 +1163,9 @@ fn phase3_signature_moves_are_fair_balanced_synchronized_and_animated() {
     );
     assert!(beat1.torso_rot.angle_between(beat2.torso_rot) > 0.4);
     assert!(
-        beat3.ember_core_emissive.red > beat1.ember_core_emissive.red * 3.0,
-        "Beat 3 must ignite Vaelor's greatsword into blazing Phase 3 flames"
+        beat3.ember_core_emissive.red > beat1.ember_core_emissive.red * 3.0
+            && beat3.weapon_emissive.red > pre_extract.weapon_emissive.red * 10.0,
+        "Extraction must ignite Vaelor's greatsword into blazing Phase 3 flames"
     );
 }
 
@@ -1179,4 +1242,187 @@ fn phase3_cutscene_hides_all_hud_roots_and_restores_on_exit() {
             "HUD root must restore to Visibility::Inherited once Phase 3 cutscene finishes"
         );
     }
+}
+
+/// UI regression: while `boss.phase == 3 && cutscene.active`, EVERY HUD node (including the
+/// `PHASE III · ASHBOUND FURY` badge, which previously used `Visibility::Visible` and leaked past
+/// its hidden parent) must have `InheritedVisibility::HIDDEN`; the badge must become visible once
+/// the cutscene finishes.
+#[test]
+fn phase3_cutscene_hides_every_hud_node_including_phase_badge_then_restores() {
+    use ashbound::combat::vitals::Poise;
+    use ashbound::ui::{
+        BossPhaseBadge, BossPhaseBadgeText, spawn_souls_hud, sync_cutscene_hud_visibility,
+        update_boss_hud_bars,
+    };
+    use bevy::camera::visibility::VisibilityPlugin;
+    use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
+
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        TransformPlugin,
+        VisibilityPlugin,
+    ))
+    .init_asset::<Image>()
+    .init_asset::<Mesh>()
+    .init_asset::<SkinnedMeshInverseBindposes>()
+    .init_resource::<BossCutsceneState>()
+    .add_systems(Startup, spawn_souls_hud)
+    .add_systems(
+        Update,
+        (update_boss_hud_bars, sync_cutscene_hud_visibility).chain(),
+    );
+
+    let boss = BossVaelor {
+        phase: 3,
+        ..Default::default()
+    };
+    app.world_mut()
+        .spawn((boss, Health::new(2600.0), Poise::new(300.0, 3.0)));
+    app.world_mut().resource_mut::<BossCutsceneState>().active = true;
+
+    // Run a few frames; EVERY HUD node including BossPhaseBadge must be InheritedVisibility::HIDDEN.
+    for _ in 0..3 {
+        app.update();
+        let world = app.world_mut();
+        let mut q = world.query::<(Entity, &Node, &InheritedVisibility)>();
+        let nodes: Vec<(Entity, InheritedVisibility)> =
+            q.iter(world).map(|(e, _, iv)| (e, *iv)).collect();
+        let total = nodes.len();
+        assert!(total > 10, "HUD tree must be spawned, found {total} nodes");
+        for (e, iv) in nodes {
+            assert_eq!(
+                iv,
+                InheritedVisibility::HIDDEN,
+                "HUD node {e:?} must have InheritedVisibility::HIDDEN while the Phase 3 cutscene is active"
+            );
+        }
+    }
+
+    // Cutscene finishes -> PHASE III badge (and gameplay HUD) become visible.
+    app.world_mut().resource_mut::<BossCutsceneState>().active = false;
+    for _ in 0..3 {
+        app.update();
+    }
+    let world = app.world_mut();
+    let mut badge_q =
+        world.query_filtered::<(&InheritedVisibility, &Visibility), With<BossPhaseBadge>>();
+    let (iv, vis) = badge_q.single(world).expect("badge exists");
+    assert_eq!(
+        *iv,
+        InheritedVisibility::VISIBLE,
+        "PHASE III badge must appear once the cutscene ends"
+    );
+    assert_eq!(
+        *vis,
+        Visibility::Inherited,
+        "badge must never use Visibility::Visible"
+    );
+    let mut text_q = world.query_filtered::<&Text, With<BossPhaseBadgeText>>();
+    assert_eq!(
+        text_q.single(world).expect("badge text exists").0,
+        "PHASE III · ASHBOUND FURY"
+    );
+}
+
+/// Timeline boundaries for the 9-beat, 18.2 s cutscene.
+#[test]
+fn phase3_cutscene_timeline_boundaries_are_ordered() {
+    use BossCutsceneBeat::*;
+    let cases = [
+        (0.0, KneelDialogue),
+        (5.19, KneelDialogue),
+        (5.2, SwordPlant),
+        (7.39, SwordPlant),
+        (7.4, RipLeftPauldron),
+        (8.8, RipRightPauldron),
+        (10.2, RipCuirass),
+        (12.0, MuscularAscension),
+        (14.0, SwordPullAndIgnite),
+        (16.8, CameraReturn),
+        (18.2, Finished),
+    ];
+    for (t, beat) in cases {
+        assert_eq!(BossCutsceneBeat::from_elapsed(t), beat, "elapsed {t}");
+    }
+    assert!((PHASE3_CUTSCENE_DURATION_S - 18.2).abs() < 1e-4);
+}
+
+/// Verifies the planted world greatsword visibility handoff and hand-socket hiding across
+/// SwordPlant -> armor rips -> MuscularAscension -> SwordPullAndIgnite -> rematch reset.
+#[test]
+fn planted_cutscene_greatsword_handoff_and_reset_visibility() {
+    use ashbound::animation::planted_sword::{
+        PlantedCutsceneGreatsword, sword_in_hand, sync_planted_cutscene_greatsword,
+    };
+    use ashbound::combat::state::{PHASE3_SWORD_EXTRACT_S, PHASE3_SWORD_PLANT_IMPACT_S};
+
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .init_resource::<BossCutsceneState>()
+        .add_systems(Update, sync_planted_cutscene_greatsword);
+
+    let prop = app
+        .world_mut()
+        .spawn((
+            PlantedCutsceneGreatsword,
+            Transform::IDENTITY,
+            Visibility::Hidden,
+        ))
+        .id();
+
+    // Before cutscene: in hand, planted prop hidden.
+    app.update();
+    assert!(sword_in_hand(Some(
+        app.world().resource::<BossCutsceneState>()
+    )));
+    assert_eq!(
+        *app.world().get::<Visibility>(prop).unwrap(),
+        Visibility::Hidden
+    );
+
+    // At SwordPlant impact: hidden in hand, planted prop visible.
+    {
+        let mut cs = app.world_mut().resource_mut::<BossCutsceneState>();
+        cs.active = true;
+        cs.elapsed = PHASE3_SWORD_PLANT_IMPACT_S + 0.05;
+        cs.sword_planted = true;
+    }
+    app.update();
+    assert!(!sword_in_hand(Some(
+        app.world().resource::<BossCutsceneState>()
+    )));
+    assert_eq!(
+        *app.world().get::<Visibility>(prop).unwrap(),
+        Visibility::Inherited
+    );
+
+    // At SwordPullAndIgnite extraction: back in hand, planted prop hidden.
+    {
+        let mut cs = app.world_mut().resource_mut::<BossCutsceneState>();
+        cs.elapsed = PHASE3_SWORD_EXTRACT_S + 0.05;
+        cs.sword_planted = false;
+        cs.sword_ignited = true;
+    }
+    app.update();
+    assert!(sword_in_hand(Some(
+        app.world().resource::<BossCutsceneState>()
+    )));
+    assert_eq!(
+        *app.world().get::<Visibility>(prop).unwrap(),
+        Visibility::Hidden
+    );
+
+    // Rematch reset restores defaults cleanly.
+    app.world_mut().resource_mut::<BossCutsceneState>().reset();
+    app.update();
+    assert!(sword_in_hand(Some(
+        app.world().resource::<BossCutsceneState>()
+    )));
+    assert_eq!(
+        *app.world().get::<Visibility>(prop).unwrap(),
+        Visibility::Hidden
+    );
 }

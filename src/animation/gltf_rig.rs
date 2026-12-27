@@ -15,8 +15,7 @@ use crate::animation::locomotion::LocomotionAnimState;
 use crate::arena::{ArenaMaterials, generate_rgba8_mipmaps};
 use crate::boss::BossVaelor;
 use crate::combat::state::{
-    ActionState, BossCutsceneState, CombatConfig, HitReaction, MoveTable,
-    PHASE3_CUTSCENE_ASCENSION_S,
+    ActionState, BossCutsceneState, CombatConfig, HitReaction, MoveTable, PHASE3_SWORD_EXTRACT_S,
 };
 use crate::player::{Player, PlayerLocomotion};
 
@@ -1790,6 +1789,21 @@ pub fn animate_gltf_humanoid_rigs(
             && (boss_phase >= 3 && cs.is_none_or(|c| c.phase3_form_active || !c.active));
 
         if rig.is_boss {
+            // Greatsword hand sockets are hidden while the blade stands buried in the flagstones.
+            let hand_vis = if crate::animation::planted_sword::sword_in_hand(cs) {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            let p3_socket = p3_rig_opt.as_deref().and_then(|p| p.0.weapon_socket_entity);
+            for e in [rig.weapon_socket_entity, p3_socket].into_iter().flatten() {
+                if let Ok(mut vis) = visibilities.get_mut(e)
+                    && *vis != hand_vis
+                {
+                    *vis = hand_vis;
+                }
+            }
+
             // Piece-by-piece chest armor visibility during Beat 2 (and clean restoration on rematch!)
             let hide_left_p = cs.is_some_and(|c| c.left_pauldron_ripped) || use_phase3_model;
             let hide_right_p = cs.is_some_and(|c| c.right_pauldron_ripped) || use_phase3_model;
@@ -1914,13 +1928,16 @@ pub fn update_boss_sword_ember_light(
                     + (t * 11.4).sin() * 0.14
                     + (t * 21.3 + 0.7).sin() * 0.08
                     + (t * 5.1).cos() * 0.05;
-                let phase3_flame_active = boss.phase >= 3
-                    && !matches!(
-                        state,
-                        ActionState::Phase3Cutscene { elapsed, .. }
-                            if *elapsed < PHASE3_CUTSCENE_ASCENSION_S
-                    );
-                let phase2_intensity = if phase3_flame_active {
+                // Full Phase 3 sword fire only ignites at the SwordPullAndIgnite extraction frame.
+                let pre_extraction_cutscene = matches!(
+                    state,
+                    ActionState::Phase3Cutscene { elapsed, .. }
+                        if *elapsed < PHASE3_SWORD_EXTRACT_S
+                );
+                let phase3_flame_active = boss.phase >= 3 && !pre_extraction_cutscene;
+                let phase2_intensity = if pre_extraction_cutscene {
+                    cfg.base_phase2_intensity * 0.04
+                } else if phase3_flame_active {
                     cfg.base_phase2_intensity * 2.45 * flicker
                 } else if boss.phase >= 2 {
                     cfg.base_phase2_intensity * flicker

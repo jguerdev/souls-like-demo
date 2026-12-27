@@ -3,6 +3,7 @@ mod fallback_rig;
 pub mod gltf_rig;
 pub mod locomotion;
 pub mod meshes;
+pub mod planted_sword;
 pub mod pose;
 
 use bevy::prelude::*;
@@ -67,6 +68,14 @@ impl Plugin for AnimationPlugin {
                     animate_gltf_humanoid_rigs,
                     animate_articulated_rigs,
                     update_boss_sword_ember_light,
+                )
+                    .chain(),
+            )
+            .add_systems(
+                Update,
+                (
+                    planted_sword::spawn_planted_cutscene_greatsword,
+                    planted_sword::sync_planted_cutscene_greatsword,
                 )
                     .chain(),
             );

@@ -18,9 +18,11 @@ use crate::combat::hitbox::{ActiveSwingTracker, HurtboxOf};
 use crate::combat::input_buffer::InputBuffer;
 use crate::combat::state::{
     ActionState, AttackId, BossCutsceneBeat, BossCutsceneBeatMessage, BossCutsceneMessage,
-    BossCutsceneState, CombatConfig, CombatantRole, DamageMultiplier, HitReaction, HitstopState,
-    MoveTable, NearMissTracker, PHASE3_CUTSCENE_ASCENSION_S, PHASE3_CUTSCENE_DURATION_S,
-    PHASE3_CUTSCENE_RIP_CUIRASS_S, PHASE3_CUTSCENE_RIP_LEFT_S, PHASE3_CUTSCENE_RIP_RIGHT_S,
+    BossCutsceneState, BossCutsceneSwordMessage, CombatConfig, CombatantRole, CutsceneSwordEvent,
+    DamageMultiplier, HitReaction, HitstopState, MoveTable, NearMissTracker,
+    PHASE3_CUTSCENE_ASCENSION_S, PHASE3_CUTSCENE_DURATION_S, PHASE3_CUTSCENE_RIP_CUIRASS_S,
+    PHASE3_CUTSCENE_RIP_LEFT_S, PHASE3_CUTSCENE_RIP_RIGHT_S, PHASE3_SWORD_EXTRACT_S,
+    PHASE3_SWORD_PLANT_IMPACT_S,
 };
 pub use crate::combat::state::{
     BossCutsceneBeat as CutsceneBeat, BossCutsceneBeatMessage as CutsceneBeatMessage,
@@ -167,6 +169,7 @@ fn spawn_vaelor_entity(
             cs.right_pauldron_ripped = true;
             cs.cuirass_ripped = true;
             cs.phase3_form_active = true;
+            cs.sword_ignited = true;
             cs.boss_scale_factor = 1.16;
         }
     }
@@ -256,6 +259,7 @@ struct BossAiWriters<'w> {
     flame: MessageWriter<'w, FlameIgnitionMessage>,
     cutscene: MessageWriter<'w, BossCutsceneMessage>,
     cutscene_beat: MessageWriter<'w, BossCutsceneBeatMessage>,
+    cutscene_sword: MessageWriter<'w, BossCutsceneSwordMessage>,
 }
 
 /// Deterministic 60 Hz boss brain (`SimSet::BossAi`): ticks cooldowns, triggers the 50% HP
@@ -279,6 +283,7 @@ fn boss_ai_and_state_system(
     let flame_writer = &mut writers.flame;
     let cutscene_writer = &mut writers.cutscene;
     let cutscene_beat_writer = &mut writers.cutscene_beat;
+    let cutscene_sword_writer = &mut writers.cutscene_sword;
     let Ok((
         mut player_tf,
         mut player_loco,
@@ -348,7 +353,7 @@ fn boss_ai_and_state_system(
         dmg_mult.0 = 1.25;
         boss.pending_phase2_jump = false;
         boss.combo_depth = 0;
-        boss.flame_ignited = true;
+        boss.flame_ignited = false;
         poise.reset();
         swing_tracker.reset();
         *state = ActionState::Phase3Cutscene {
@@ -390,6 +395,8 @@ fn boss_ai_and_state_system(
         cutscene.cuirass_ripped = false;
         cutscene.phase3_form_active = false;
         cutscene.boss_scale_factor = 1.0;
+        cutscene.sword_planted = false;
+        cutscene.sword_ignited = false;
 
         let spawn_fwd = Vec3::Z;
         info!(
@@ -577,9 +584,49 @@ fn boss_ai_and_state_system(
             }
             if *elapsed >= PHASE3_CUTSCENE_ASCENSION_S {
                 cutscene.phase3_form_active = true;
-                let swell_u = ((*elapsed - PHASE3_CUTSCENE_ASCENSION_S) / 1.8).clamp(0.0, 1.0);
+                let swell_u = ((*elapsed - PHASE3_CUTSCENE_ASCENSION_S) / 2.0).clamp(0.0, 1.0);
                 let eased = swell_u * swell_u * (3.0 - 2.0 * swell_u);
                 cutscene.boss_scale_factor = 1.0 + 0.16 * eased;
+            }
+
+            let sword_fwd =
+                Vec3::new(-boss.facing_yaw.sin(), 0.0, -boss.facing_yaw.cos()).normalize_or_zero();
+            if *elapsed >= PHASE3_SWORD_PLANT_IMPACT_S
+                && *elapsed < PHASE3_SWORD_EXTRACT_S
+                && !cutscene.sword_planted
+            {
+                cutscene.sword_planted = true;
+                recorder.record(
+                    tick.tick,
+                    tick.time_s,
+                    CombatLogEvent::BossCutsceneBeat {
+                        beat: "SwordPlantImpact".to_string(),
+                    },
+                );
+                cutscene_sword_writer.write(BossCutsceneSwordMessage {
+                    boss: boss_entity,
+                    event: CutsceneSwordEvent::PlantImpact,
+                    position: boss_tf.translation,
+                    forward: sword_fwd,
+                });
+            }
+            if *elapsed >= PHASE3_SWORD_EXTRACT_S && !cutscene.sword_ignited {
+                cutscene.sword_planted = false;
+                cutscene.sword_ignited = true;
+                boss.flame_ignited = true;
+                recorder.record(
+                    tick.tick,
+                    tick.time_s,
+                    CombatLogEvent::BossCutsceneBeat {
+                        beat: "SwordExtractionIgnite".to_string(),
+                    },
+                );
+                cutscene_sword_writer.write(BossCutsceneSwordMessage {
+                    boss: boss_entity,
+                    event: CutsceneSwordEvent::Extraction,
+                    position: boss_tf.translation,
+                    forward: sword_fwd,
+                });
             }
 
             if cutscene.current_beat != Some(next_beat) {
@@ -613,6 +660,9 @@ fn boss_ai_and_state_system(
                 cutscene.elapsed = duration;
                 cutscene.boss_scale_factor = 1.16;
                 cutscene.phase3_form_active = true;
+                cutscene.sword_planted = false;
+                cutscene.sword_ignited = true;
+                boss.flame_ignited = true;
                 if cutscene.current_beat != Some(BossCutsceneBeat::Finished) {
                     cutscene.current_beat = Some(BossCutsceneBeat::Finished);
                     cutscene_beat_writer.write(BossCutsceneBeatMessage {

@@ -959,6 +959,16 @@ pub(crate) fn animate_articulated_rigs(
         let phase3_bare =
             rig.is_boss && boss_phase >= 3 && cs.is_none_or(|c| c.phase3_form_active || !c.active);
         if rig.is_boss {
+            let hand_vis = if crate::animation::planted_sword::sword_in_hand(cs) {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            if let Ok(mut vis) = visibilities.get_mut(rig.weapon)
+                && *vis != hand_vis
+            {
+                *vis = hand_vis;
+            }
             let hide_left = cs.is_some_and(|c| c.left_pauldron_ripped) || phase3_bare;
             let hide_right = cs.is_some_and(|c| c.right_pauldron_ripped) || phase3_bare;
             let hide_cuirass = cs.is_some_and(|c| c.cuirass_ripped) || phase3_bare;

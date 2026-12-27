@@ -471,3 +471,45 @@ fn paladin_prayer_lines_non_repeating_deck_and_voice_assets_load_with_fallback()
         .fold(0.0_f32, |acc, &s| acc.max(s.abs()));
     assert!(fb_peak > 0.10, "procedural prayer fallback must be audible");
 }
+
+/// Phase 3 cutscene score + stone-plant + sword-pull SFX must be non-empty, finite, non-clipping
+/// and the score must match the cutscene duration.
+#[test]
+fn phase3_cutscene_music_and_sword_sfx_are_finite_non_clipping_and_sized() {
+    use ashbound::audio::{
+        synth_phase3_cutscene_music, synth_sword_plant_stone, synth_sword_pull_ignite,
+    };
+    use ashbound::combat::state::PHASE3_CUTSCENE_DURATION_S;
+
+    let music = synth_phase3_cutscene_music(PHASE3_CUTSCENE_DURATION_S);
+    let expected = (PHASE3_CUTSCENE_DURATION_S * music.sample_rate as f32) as usize;
+    assert_eq!(
+        music.samples.len(),
+        expected,
+        "music must match cutscene duration"
+    );
+
+    for (name, clip) in [
+        ("music", &music),
+        ("plant", &synth_sword_plant_stone()),
+        ("pull", &synth_sword_pull_ignite()),
+    ] {
+        assert!(!clip.samples.is_empty(), "{name} must not be empty");
+        let mut peak = 0.0_f32;
+        let mut energy = 0.0_f64;
+        for &s in clip.samples.iter() {
+            assert!(s.is_finite(), "{name} contains non-finite sample");
+            peak = peak.max(s.abs());
+            energy += (s * s) as f64;
+        }
+        assert!(peak <= 0.98 + 1e-4, "{name} clips: peak {peak}");
+        assert!(peak > 0.1, "{name} is nearly silent: peak {peak}");
+        assert!(energy > 1.0, "{name} has no energy");
+    }
+    // Score must fade out cleanly at the tail.
+    let tail = &music.samples[music.samples.len() - 64..];
+    assert!(
+        tail.iter().all(|s| s.abs() < 0.02),
+        "music tail must fade to silence"
+    );
+}

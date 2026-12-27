@@ -49,8 +49,8 @@ use crate::combat::damage::{
     RipostePulloutMessage,
 };
 use crate::combat::state::{
-    ActionState, AttackId, BossCutsceneBeat, BossCutsceneBeatMessage, CombatantRole, MoveTable,
-    PHASE3_CUTSCENE_ASCENSION_S,
+    ActionState, AttackId, BossCutsceneBeat, BossCutsceneBeatMessage, BossCutsceneSwordMessage,
+    CombatantRole, CutsceneSwordEvent, MoveTable, PHASE3_SWORD_EXTRACT_S,
 };
 use crate::combat::{FlameIgnitionMessage, ParryStartedMessage, SwingReleaseMessage};
 
@@ -1921,7 +1921,208 @@ struct CutsceneBeatVfxParams<'w, 's> {
 fn spawn_cutscene_beat_vfx_system(
     mut p: CutsceneBeatVfxParams,
     mut beat_reader: MessageReader<BossCutsceneBeatMessage>,
+    mut sword_reader: MessageReader<BossCutsceneSwordMessage>,
 ) {
+    for ev in sword_reader.read() {
+        let fwd = Vec3::new(ev.forward.x, 0.0, ev.forward.z)
+            .try_normalize()
+            .unwrap_or(Vec3::Z);
+        let impact = Vec3::new(
+            ev.position.x + fwd.x * 0.95,
+            0.05,
+            ev.position.z + fwd.z * 0.95,
+        );
+        match ev.event {
+            CutsceneSwordEvent::PlantImpact => {
+                // Stone-cracking radial fissures + upturned rock slabs around the blade entry.
+                for i in 0..10 {
+                    let fi = i as f32;
+                    let ang = (fi / 10.0) * TAU;
+                    let dir = Vec3::new(ang.cos(), 0.0, ang.sin());
+                    let rot = Quat::from_rotation_y((-dir.x).atan2(-dir.z));
+                    emit_pooled_fissure(
+                        &mut p.burst.pool,
+                        &mut p.fissures,
+                        FissureSpawnSpec {
+                            origin: impact + dir * (0.7 + (fi % 3.0) * 0.25),
+                            rotation: rot,
+                            delay_s: (fi % 4.0) * 0.012,
+                            lifetime: 3.2,
+                            target_scale: Vec3::new(0.9, 1.0, 1.9 + (fi % 3.0) * 0.4),
+                        },
+                    );
+                }
+                for i in 0..7 {
+                    let fi = i as f32;
+                    let ang = (fi / 7.0) * TAU + 0.3;
+                    let dir = Vec3::new(ang.cos(), 0.0, ang.sin());
+                    let rot = Quat::from_rotation_y((-dir.x).atan2(-dir.z));
+                    emit_pooled_rock_slab(
+                        &mut p.burst.pool,
+                        &mut p.rock_slabs,
+                        RockSlabSpawnSpec {
+                            base_pos: Vec3::new(
+                                impact.x + dir.x * 0.85,
+                                0.0,
+                                impact.z + dir.z * 0.85,
+                            ),
+                            base_rot: rot,
+                            peak_rot: rot * Quat::from_rotation_x(-0.62),
+                            peak_rise_y: 0.30 + (fi % 3.0) * 0.12,
+                            delay_s: fi * 0.012,
+                            lifetime: 2.6,
+                            scale: Vec3::new(0.7, 0.9, 0.7),
+                        },
+                    );
+                }
+                // Bright steel-on-stone spark spray.
+                for i in 0..36 {
+                    let fi = i as f32;
+                    let theta = (fi / 36.0) * TAU;
+                    let dir = Vec3::new(
+                        theta.cos() * 0.85,
+                        0.55 + (fi % 4.0) * 0.25,
+                        theta.sin() * 0.85,
+                    )
+                    .normalize();
+                    emit_pooled_spark(
+                        &mut p.burst.pool,
+                        &mut p.burst.sparks,
+                        SparkSpawnSpec {
+                            origin: impact + Vec3::Y * 0.08,
+                            look_dir: Some(dir),
+                            velocity: dir * (5.5 + (fi % 5.0) * 1.7),
+                            gravity: 16.0,
+                            drag: 1.4,
+                            lifetime: 0.45 + (fi % 4.0) * 0.12,
+                            initial_scale: Vec3::new(1.2, 1.2, 2.2),
+                            material: if i % 3 == 0 {
+                                p.burst.assets.spark_ember_mat.clone()
+                            } else {
+                                p.burst.assets.spark_steel_mat.clone()
+                            },
+                        },
+                    );
+                }
+                // Ground dust / ember flash.
+                emit_pooled_ring(
+                    &mut p.burst.pool,
+                    &mut p.burst.rings,
+                    RingSpawnSpec {
+                        origin: impact,
+                        rotation: Quat::IDENTITY,
+                        lifetime: 0.75,
+                        start_scale: Vec3::new(0.5, 1.2, 0.5),
+                        end_scale: Vec3::new(6.0, 0.2, 6.0),
+                        spin_rate_y: 2.0,
+                        material: p.burst.assets.spark_ember_mat.clone(),
+                    },
+                );
+                emit_pooled_flash_light(
+                    &mut p.burst.pool,
+                    &mut p.burst.lights,
+                    FlashLightSpawnSpec {
+                        origin: impact + Vec3::Y * 0.6,
+                        color: Color::srgb(1.0, 0.72, 0.38),
+                        peak_intensity: 650_000.0,
+                        range: 18.0,
+                        lifetime: 0.45,
+                    },
+                );
+            }
+            CutsceneSwordEvent::Extraction => {
+                // Violent upward flame column + swirling ember vortex along the blade.
+                for i in 0..56 {
+                    let fi = i as f32;
+                    let theta = fi * 0.9;
+                    let tang = Vec3::new(-theta.sin(), 0.0, theta.cos());
+                    let rad = Vec3::new(theta.cos(), 0.0, theta.sin());
+                    let dir =
+                        (Vec3::Y * (2.6 + (fi % 5.0) * 0.5) + rad * 0.35 + tang * 0.55).normalize();
+                    emit_pooled_spark(
+                        &mut p.burst.pool,
+                        &mut p.burst.sparks,
+                        SparkSpawnSpec {
+                            origin: impact + Vec3::Y * (0.2 + (fi % 7.0) * 0.28) + rad * 0.12,
+                            look_dir: Some(dir),
+                            velocity: dir * (8.0 + (fi % 6.0) * 2.4),
+                            gravity: -3.0,
+                            drag: 0.9,
+                            lifetime: 0.9 + (fi % 5.0) * 0.16,
+                            initial_scale: Vec3::new(1.8, 1.8, 3.0),
+                            material: if i % 3 == 0 {
+                                p.burst.assets.spark_gold_mat.clone()
+                            } else {
+                                p.burst.assets.spark_ember_mat.clone()
+                            },
+                        },
+                    );
+                }
+                // Secondary rock debris + fissures from the extraction crater.
+                for i in 0..6 {
+                    let fi = i as f32;
+                    let ang = (fi / 6.0) * TAU + 0.5;
+                    let dir = Vec3::new(ang.cos(), 0.0, ang.sin());
+                    let rot = Quat::from_rotation_y((-dir.x).atan2(-dir.z));
+                    emit_pooled_rock_slab(
+                        &mut p.burst.pool,
+                        &mut p.rock_slabs,
+                        RockSlabSpawnSpec {
+                            base_pos: Vec3::new(
+                                impact.x + dir.x * 1.3,
+                                0.0,
+                                impact.z + dir.z * 1.3,
+                            ),
+                            base_rot: rot,
+                            peak_rot: rot * Quat::from_rotation_x(-0.55),
+                            peak_rise_y: 0.7 + (fi % 3.0) * 0.2,
+                            delay_s: fi * 0.02,
+                            lifetime: 2.0,
+                            scale: Vec3::new(0.9, 1.1, 0.9),
+                        },
+                    );
+                    emit_pooled_fissure(
+                        &mut p.burst.pool,
+                        &mut p.fissures,
+                        FissureSpawnSpec {
+                            origin: impact + dir * 1.8,
+                            rotation: rot,
+                            delay_s: fi * 0.02,
+                            lifetime: 2.4,
+                            target_scale: Vec3::new(1.1, 1.0, 2.4),
+                        },
+                    );
+                }
+                // Wide expanding fiery shockwave ring.
+                emit_pooled_ring(
+                    &mut p.burst.pool,
+                    &mut p.burst.rings,
+                    RingSpawnSpec {
+                        origin: impact,
+                        rotation: Quat::IDENTITY,
+                        lifetime: 1.1,
+                        start_scale: Vec3::new(0.8, 2.8, 0.8),
+                        end_scale: Vec3::new(14.0, 0.3, 14.0),
+                        spin_rate_y: 4.0,
+                        material: p.burst.assets.spark_ember_mat.clone(),
+                    },
+                );
+                // Incandescent flash (~1.6M lm).
+                emit_pooled_flash_light(
+                    &mut p.burst.pool,
+                    &mut p.burst.lights,
+                    FlashLightSpawnSpec {
+                        origin: impact + Vec3::Y * 1.8,
+                        color: Color::srgb(1.0, 0.52, 0.12),
+                        peak_intensity: 1_600_000.0,
+                        range: 34.0,
+                        lifetime: 1.2,
+                    },
+                );
+            }
+        }
+    }
+
     for ev in beat_reader.read() {
         let fwd = Vec3::new(ev.forward.x, 0.0, ev.forward.z)
             .try_normalize()
@@ -2165,7 +2366,7 @@ fn emit_phase3_flaming_sword_vfx_system(
         return;
     }
     if let ActionState::Phase3Cutscene { elapsed, .. } = *state
-        && elapsed < PHASE3_CUTSCENE_ASCENSION_S
+        && elapsed < PHASE3_SWORD_EXTRACT_S
     {
         return;
     }
