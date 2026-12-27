@@ -17,9 +17,9 @@ jobs:
   linux:
     name: Build and publish Linux release
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Linux dependencies
         uses: ./.github/actions/install-linux-deps
@@ -55,7 +55,7 @@ jobs:
           tar -czf dist/ashbound-linux-x86_64.tar.gz -C dist ashbound
 
       - name: Upload release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ashbound-linux-x86_64
           path: dist/ashbound-linux-x86_64.tar.gz

@@ -33,6 +33,7 @@ runs:
           packages+=(
             xvfb
             libvulkan1
+            libxkbcommon-x11-0
             mesa-vulkan-drivers
           )
         fi
