@@ -1,7 +1,7 @@
 use ashbound::boss::BossVaelor;
 use ashbound::build_headless_test_app;
 use ashbound::combat::damage::{RiposteImpactMessage, RipostePulloutMessage};
-use ashbound::combat::hitbox::HitAttemptMessage;
+use ashbound::combat::hitbox::{ActiveSwingTracker, HitAttemptMessage};
 use ashbound::combat::state::{
     ActionState, AttackId, CombatConfig, HitReaction, HitstopState, MoveTable, can_riposte_target,
 };
@@ -576,6 +576,100 @@ fn melee_swing_hits_overlapping_hurtbox_strictly_once_via_spatial_query() {
     assert!(
         (boss_hp - (2600.0 - 110.0)).abs() < 1e-2,
         "Light1 overlapping boss hurtbox for 9 active ticks must hit STRICTLY ONCE (expected 2490, got {boss_hp})"
+    );
+    assert_eq!(
+        app.world()
+            .get::<ActiveSwingTracker>(pe)
+            .unwrap()
+            .cached_melee_move(),
+        None,
+        "finished swing must clear its cached melee collider"
+    );
+}
+
+/// Verifies a combo chain discards the previous swing's cached collider and rebuilds it for the next move.
+#[test]
+fn combo_chain_resets_and_refreshes_cached_melee_collider() {
+    let mut app = make_combat_test_app();
+    let pe = player_entity(&mut app);
+    let be = boss_entity(&mut app);
+
+    app.world_mut()
+        .get_mut::<Transform>(be)
+        .unwrap()
+        .translation = Vec3::new(0.0, 1.4, 0.0);
+    app.world_mut()
+        .get_mut::<Transform>(pe)
+        .unwrap()
+        .translation = Vec3::new(0.0, 0.94, 1.8);
+    app.world_mut()
+        .get_mut::<PlayerLocomotion>(pe)
+        .unwrap()
+        .facing_yaw = 0.0;
+    step_ticks(&mut app, 2);
+
+    app.world_mut()
+        .resource_mut::<PlayerInputState>()
+        .light_attack_just_pressed = true;
+    step_ticks(&mut app, 1);
+    let mut saw_light1 = false;
+    for _ in 0..18 {
+        step_ticks(&mut app, 1);
+        if app
+            .world()
+            .get::<ActiveSwingTracker>(pe)
+            .unwrap()
+            .cached_melee_move()
+            == Some(AttackId::Light1)
+        {
+            saw_light1 = true;
+        }
+    }
+    assert!(
+        saw_light1,
+        "Light1 active frames must cache a melee collider keyed by Light1"
+    );
+
+    app.world_mut()
+        .resource_mut::<PlayerInputState>()
+        .light_attack_just_pressed = true;
+    step_ticks(&mut app, 12);
+    assert!(
+        matches!(
+            app.world().get::<ActionState>(pe).unwrap(),
+            ActionState::Attack {
+                move_id: AttackId::Light2,
+                ..
+            }
+        ),
+        "buffered LightAttack must chain into Light2"
+    );
+    assert_ne!(
+        app.world()
+            .get::<ActiveSwingTracker>(pe)
+            .unwrap()
+            .cached_melee_move(),
+        Some(AttackId::Light1),
+        "combo transition must not reuse the stale Light1 collider"
+    );
+
+    let mut saw_light2 = false;
+    for _ in 0..20 {
+        step_ticks(&mut app, 1);
+        if app
+            .world()
+            .get::<ActiveSwingTracker>(pe)
+            .unwrap()
+            .cached_melee_move()
+            == Some(AttackId::Light2)
+        {
+            saw_light2 = true;
+            break;
+        }
+    }
+    assert!(
+        saw_light2,
+        "Light2 active frames must cache a melee collider keyed by Light2"
     );
 }
 

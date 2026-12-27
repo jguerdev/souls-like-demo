@@ -506,7 +506,7 @@ fn boss_ai_and_state_system(
         return;
     }
 
-    let prev_label = state.label();
+    let prev_state = state.clone();
     let mut ended_to_loco = false;
     let mut chained_followup: Option<AttackId> = None;
     let mut trigger_phase2_jump = false;
@@ -801,7 +801,7 @@ fn boss_ai_and_state_system(
             tick.time_s,
             CombatLogEvent::StateTransition {
                 actor: actor.to_string(),
-                from: prev_label.clone(),
+                from: prev_state.label(),
                 to: state.label(),
             },
         );
