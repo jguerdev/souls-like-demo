@@ -3,8 +3,8 @@ use std::path::PathBuf;
 
 use ashbound::build_headless_test_app;
 use ashbound::telemetry::{
-    CombatFlightRecorder, CombatLogEvent, CombatLogRecord, FixedTickCounter, RunConfig,
-    SmokeTestState,
+    CombatFlightRecorder, CombatLogEvent, CombatLogRecord, FixedTickCounter, FramePerfMonitor,
+    RunConfig, STEADY_SAMPLE_CAPACITY, SmokeTestState,
 };
 use bevy::prelude::*;
 
@@ -53,6 +53,83 @@ fn cli_flag_parsing_handles_all_flags_and_variants() {
     assert!(!default_cfg.no_vsync);
     assert!(!default_cfg.fullscreen);
     assert!(!default_cfg.log_filter().contains("ashbound::combat=trace"));
+}
+
+/// Verifies the steady-state frame ring evicts old samples in O(1) while preserving statistics.
+#[test]
+fn frame_perf_monitor_ring_buffer_wraps_with_preserved_stats() {
+    assert_eq!(STEADY_SAMPLE_CAPACITY, 4096);
+    let mut perf = FramePerfMonitor::default();
+
+    for _ in 0..100 {
+        perf.record_steady_sample(999.0);
+    }
+    for _ in 0..100 {
+        perf.record_steady_sample(40.0);
+    }
+    for _ in 0..(STEADY_SAMPLE_CAPACITY - 100) {
+        perf.record_steady_sample(10.0);
+    }
+
+    assert_eq!(perf.steady_samples_ms.len(), STEADY_SAMPLE_CAPACITY);
+    assert_eq!(perf.steady_samples_ms.front(), Some(&40.0));
+    assert_eq!(perf.steady_samples_ms.back(), Some(&10.0));
+    assert!(
+        perf.steady_samples_ms.iter().all(|&ms| ms <= 40.0),
+        "wrapped-out samples must not remain in the ring"
+    );
+
+    let stats = perf.steady_stats();
+    let expected_avg_ms = (100.0 * 40.0 + (STEADY_SAMPLE_CAPACITY - 100) as f64 * 10.0)
+        / STEADY_SAMPLE_CAPACITY as f64;
+    assert_eq!(stats.sample_count, STEADY_SAMPLE_CAPACITY);
+    assert_eq!(stats.max_ms, 40.0);
+    assert_eq!(stats.p50_ms, 10.0);
+    assert_eq!(stats.p95_ms, 10.0);
+    assert_eq!(stats.p99_ms, 40.0);
+    assert_eq!(stats.spikes_over_33ms, 100);
+    assert!((stats.avg_frame_ms - expected_avg_ms).abs() < 1e-9);
+    assert!((stats.avg_fps - 1000.0 / expected_avg_ms).abs() < 1e-9);
+}
+
+/// Verifies recent flight-recorder summaries are formatted lazily from the structured 32-entry ring.
+#[test]
+fn flight_recorder_recent_entries_format_structured_ring_on_demand() {
+    let mut recorder = CombatFlightRecorder::in_memory();
+    let events = [
+        (
+            7_u64,
+            CombatLogEvent::StateTransition {
+                actor: "Player".to_string(),
+                from: "Locomotion".to_string(),
+                to: "Attack(Light1)".to_string(),
+            },
+        ),
+        (
+            9_u64,
+            CombatLogEvent::DamageApplied {
+                attacker: "Player".to_string(),
+                defender: "Vaelor".to_string(),
+                move_id: "Light1".to_string(),
+                hp_before: 2600.0,
+                hp_after: 2490.0,
+                poise_after: 92.0,
+                damage: 110.0,
+                poise_damage: 28.0,
+            },
+        ),
+    ];
+    for (tick, event) in &events {
+        recorder.record(*tick, *tick as f64 / 60.0, event.clone());
+    }
+
+    let recent: Vec<String> = recorder.recent_entries().into_iter().collect();
+    let expected: Vec<String> = events
+        .iter()
+        .map(|(tick, event)| event.short_summary(*tick))
+        .collect();
+    assert_eq!(recent, expected);
+    assert_eq!(recorder.total_events(), 2);
 }
 
 /// Verifies [`CombatFlightRecorder`] caps its HUD ring buffer at 32 entries while persisting all valid JSONL lines.

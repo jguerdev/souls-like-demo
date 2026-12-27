@@ -1,6 +1,7 @@
 pub mod flight_recorder;
 pub mod smoke;
 
+use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::path::PathBuf;
 
@@ -272,6 +273,9 @@ pub struct FixedTickCounter {
 /// (covers initial asynchronous pipeline/shader compilation, GLB upload, and GPU warmup).
 pub const PERF_WARMUP_FRAMES: u64 = 120;
 
+/// Maximum number of steady-state frame samples retained for percentile computation.
+pub const STEADY_SAMPLE_CAPACITY: usize = 4096;
+
 /// Steady-state (post-warmup) frame-time distribution statistics for benchmarks.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SteadyPerfStats {
@@ -298,7 +302,7 @@ pub struct FramePerfMonitor {
     pub last_fps: f32,
     pub last_frame_ms: f32,
     /// Bounded ring of post-warmup frame times in milliseconds for percentile computation.
-    pub steady_samples_ms: Vec<f32>,
+    pub steady_samples_ms: VecDeque<f32>,
 }
 
 impl Default for FramePerfMonitor {
@@ -313,7 +317,7 @@ impl Default for FramePerfMonitor {
             spike_count: 0,
             last_fps: 60.0,
             last_frame_ms: 16.67,
-            steady_samples_ms: Vec::with_capacity(512),
+            steady_samples_ms: VecDeque::with_capacity(STEADY_SAMPLE_CAPACITY),
         }
     }
 }
@@ -337,6 +341,14 @@ impl FramePerfMonitor {
         }
     }
 
+    /// Records a post-warmup frame duration into the bounded steady-sample ring.
+    pub fn record_steady_sample(&mut self, dt_ms: f32) {
+        if self.steady_samples_ms.len() >= STEADY_SAMPLE_CAPACITY {
+            self.steady_samples_ms.pop_front();
+        }
+        self.steady_samples_ms.push_back(dt_ms);
+    }
+
     /// Computes post-warmup `avg_fps`, `avg_frame_ms`, `p50`, `p95`, `p99`, and `max_ms`.
     pub fn steady_stats(&self) -> SteadyPerfStats {
         if self.steady_samples_ms.is_empty() {
@@ -354,7 +366,7 @@ impl FramePerfMonitor {
             };
         }
 
-        let mut sorted = self.steady_samples_ms.clone();
+        let mut sorted: Vec<f32> = self.steady_samples_ms.iter().copied().collect();
         sorted.sort_by(|a, b| a.total_cmp(b));
         let n = sorted.len();
         let sum_ms: f64 = sorted.iter().map(|&v| v as f64).sum();
@@ -509,10 +521,7 @@ fn update_frame_perf_monitor(
         perf.session_max_ms = dt_ms;
     }
     if perf.total_frames > PERF_WARMUP_FRAMES {
-        if perf.steady_samples_ms.len() >= 4096 {
-            perf.steady_samples_ms.remove(0);
-        }
-        perf.steady_samples_ms.push(dt_ms);
+        perf.record_steady_sample(dt_ms);
     }
 
     let is_headless = config.map(|c| c.headless).unwrap_or(false);
