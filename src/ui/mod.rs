@@ -141,7 +141,7 @@ struct BossHpTrailing;
 
 /// Marker for Vaelor's numeric HP readout.
 #[derive(Component)]
-struct BossHpText;
+pub struct BossHpText;
 
 /// Marker for Vaelor's poise meter bar beneath the boss health bar.
 #[derive(Component)]
@@ -149,11 +149,11 @@ struct BossPoiseFill;
 
 /// Marker for Vaelor's Phase 2 / Phase 3 glowing badge container.
 #[derive(Component)]
-struct BossPhaseBadge;
+pub struct BossPhaseBadge;
 
 /// Marker for Vaelor's Phase badge label text.
 #[derive(Component)]
-struct BossPhaseBadgeText;
+pub struct BossPhaseBadgeText;
 
 /// Marker for the top cinematic cutscene letterbox bar.
 #[derive(Component)]
@@ -993,7 +993,7 @@ struct PlayerHudCache {
 
 /// Cached boss HUD display values to suppress redundant UI mutations.
 #[derive(Default)]
-struct BossHudCache {
+pub struct BossHudCache {
     hp_pct: f32,
     trail_pct: f32,
     poise_pct: f32,
@@ -1332,7 +1332,7 @@ type BossBarNodeQuery<'w, 's, M, E1, E2> =
 
 /// Bundled mutable queries for [`update_boss_hud_bars`].
 #[derive(bevy::ecs::system::SystemParam)]
-struct BossHudQueries<'w, 's> {
+pub struct BossHudQueries<'w, 's> {
     hp_fill: BossBarNodeQuery<'w, 's, BossHpFill, BossHpTrailing, BossPoiseFill>,
     hp_trail: BossBarNodeQuery<'w, 's, BossHpTrailing, BossHpFill, BossPoiseFill>,
     poise_fill: BossBarNodeQuery<'w, 's, BossPoiseFill, BossHpFill, BossHpTrailing>,
@@ -1352,8 +1352,9 @@ struct BossHudQueries<'w, 's> {
 }
 
 /// Synchronizes Vaelor's HP, trailing HP, numeric HP, poise bar, and Phase 2 badge visibility.
-fn update_boss_hud_bars(
+pub fn update_boss_hud_bars(
     boss_q: Query<(&BossVaelor, &Health, &Poise), With<BossVaelor>>,
+    cutscene: Option<Res<BossCutsceneState>>,
     mut cache: Local<BossHudCache>,
     mut ui: BossHudQueries,
 ) {
@@ -1395,17 +1396,23 @@ fn update_boss_hud_bars(
         cache.hp_max = hp_max;
     }
 
-    if cache.phase != Some(boss.phase)
-        && let Ok((mut vis, mut bg, mut border)) = ui.phase_badge.single_mut()
-    {
-        let next = if boss.phase >= 2 {
-            Visibility::Visible
-        } else {
+    // Badge visibility is re-evaluated every frame: it must never use `Visibility::Visible`
+    // (which would override the hidden `GameplayHudRoot` parent during the cutscene).
+    let cutscene_active = cutscene.as_deref().is_some_and(|c| c.active);
+    if let Ok((mut vis, _, _)) = ui.phase_badge.single_mut() {
+        let next = if cutscene_active || boss.phase < 2 {
             Visibility::Hidden
+        } else {
+            Visibility::Inherited
         };
         if *vis != next {
             *vis = next;
         }
+    }
+
+    if cache.phase != Some(boss.phase)
+        && let Ok((_, mut bg, mut border)) = ui.phase_badge.single_mut()
+    {
         if boss.phase >= 3 {
             bg.0 = Color::srgba(0.56, 0.08, 0.03, 0.94);
             *border = BorderColor::all(Color::srgb(1.0, 0.42, 0.12));

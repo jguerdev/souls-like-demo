@@ -20,8 +20,8 @@ use crate::combat::hitbox::{
 use crate::combat::input_buffer::{BufferedAction, InputBuffer, buffer_player_inputs_system};
 use crate::combat::state::{
     ActionState, AttackId, BossCutsceneBeatMessage, BossCutsceneMessage, BossCutsceneState,
-    CombatConfig, CombatantRole, DamageMultiplier, HitReaction, HitstopState, MoveTable,
-    NearMissTracker, can_riposte_target,
+    BossCutsceneSwordMessage, CombatConfig, CombatantRole, DamageMultiplier, HitReaction,
+    HitstopState, MoveTable, NearMissTracker, can_riposte_target,
 };
 use crate::combat::vitals::{HealingFlask, Health, Poise, Stamina, vitals_tick_system};
 use crate::player::{DummyBossAnchor, Player, PlayerLocomotion};
@@ -296,6 +296,7 @@ impl Plugin for CombatCorePlugin {
             .init_resource::<PrayerLineDeck>()
             .add_message::<BossCutsceneMessage>()
             .add_message::<BossCutsceneBeatMessage>()
+            .add_message::<BossCutsceneSwordMessage>()
             .add_message::<HitAttemptMessage>()
             .add_message::<DamageAppliedMessage>()
             .add_message::<DodgeEvadeMessage>()

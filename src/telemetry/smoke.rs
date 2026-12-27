@@ -29,6 +29,7 @@ pub struct SmokeTestState {
     pub dodged_once: bool,
     pub parried_once: bool,
     pub forced_phase2: bool,
+    pub forced_phase3: bool,
 }
 
 impl SmokeTestState {
@@ -44,6 +45,7 @@ impl SmokeTestState {
             dodged_once: false,
             parried_once: false,
             forced_phase2: false,
+            forced_phase3: false,
         }
     }
 
@@ -152,6 +154,14 @@ pub fn synthetic_duel_driver_system(
     if tick.tick >= 360 && !smoke.forced_phase2 && boss.phase == 1 {
         smoke.forced_phase2 = true;
         b_hp.current = (b_hp.max * 0.48).min(b_hp.current);
+    }
+    if smoke.target_ticks.is_some_and(|t| t >= 1500)
+        && tick.tick >= 420
+        && !smoke.forced_phase3
+        && boss.phase < 3
+    {
+        smoke.forced_phase3 = true;
+        b_hp.current = (b_hp.max * 0.34).min(b_hp.current);
     }
 }
 

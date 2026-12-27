@@ -20,8 +20,10 @@ use crate::combat::damage::{
     DamageAppliedMessage, ParrySuccessMessage, RiposteImpactMessage, RipostePulloutMessage,
 };
 use crate::combat::state::{
-    BossCutsceneBeat, BossCutsceneBeatMessage, BossCutsceneState, PHASE3_CUTSCENE_ASCENSION_S,
-    PHASE3_CUTSCENE_BEAT1_END_S, PHASE3_CUTSCENE_CAMERA_RETURN_S,
+    BossCutsceneBeat, BossCutsceneBeatMessage, BossCutsceneState, BossCutsceneSwordMessage,
+    CutsceneSwordEvent, PHASE3_CUTSCENE_ASCENSION_S, PHASE3_CUTSCENE_BEAT1_END_S,
+    PHASE3_CUTSCENE_CAMERA_RETURN_S, PHASE3_CUTSCENE_RIP_LEFT_S, PHASE3_CUTSCENE_SWORD_PLANT_S,
+    PHASE3_CUTSCENE_SWORD_PULL_S, SWORD_PLANT_IMPACT_FRAC, SWORD_PULL_EXTRACT_FRAC,
 };
 use crate::combat::{CameraBasis, GameLayer, LockOnTarget};
 use crate::input::PlayerInputState;
@@ -531,37 +533,74 @@ fn update_camera_rig(
         let b_right = Vec3::new(-b_fwd.z, 0.0, b_fwd.x);
         let e = cs.elapsed;
 
+        let smooth = |x: f32| {
+            let u = x.clamp(0.0, 1.0);
+            u * u * (3.0 - 2.0 * u)
+        };
+        let ground = Vec3::new(b_pos.x, 0.0, b_pos.z);
         let (cine_pos, cine_look) = if e < PHASE3_CUTSCENE_BEAT1_END_S {
-            let u = (e / PHASE3_CUTSCENE_BEAT1_END_S).clamp(0.0, 1.0);
-            let s = u * u * (3.0 - 2.0 * u);
+            // KneelDialogue: slow, brooding low-angle push-in as Vaelor collapses and speaks.
+            let s = smooth(e / PHASE3_CUTSCENE_BEAT1_END_S);
             let dist = 3.70 - 0.65 * s;
             let side = 0.78 - 0.28 * s;
-            let cam_p = Vec3::new(b_pos.x, 0.0, b_pos.z)
-                + b_fwd * dist
-                + b_right * side
-                + Vec3::Y * (1.32 - 0.20 * s);
+            let cam_p = ground + b_fwd * dist + b_right * side + Vec3::Y * (1.32 - 0.20 * s);
             let look_p = Vec3::new(b_pos.x, 1.48 - 0.26 * s, b_pos.z);
             (cam_p, look_p)
+        } else if e < PHASE3_CUTSCENE_RIP_LEFT_S {
+            // SwordPlant: crisp dynamic dip toward the flagstones as the blade slams down.
+            let u = (e - PHASE3_CUTSCENE_SWORD_PLANT_S)
+                / (PHASE3_CUTSCENE_RIP_LEFT_S - PHASE3_CUTSCENE_SWORD_PLANT_S);
+            let impact_u = SWORD_PLANT_IMPACT_FRAC;
+            let raise = smooth(u / impact_u);
+            let dip = smooth((u - impact_u) / 0.18) * (1.0 - 0.45 * smooth((u - 0.65) / 0.35));
+            let dist = 3.05 - 0.15 * raise - 0.30 * dip;
+            let cam_p = ground
+                + b_fwd * dist
+                + b_right * 0.50
+                + Vec3::Y * (1.12 + 0.12 * raise - 0.40 * dip);
+            let look_p = Vec3::new(b_pos.x, 1.24 + 0.50 * raise - 0.78 * dip, b_pos.z)
+                + b_fwd * (0.95 * dip);
+            (cam_p, look_p)
         } else if e < PHASE3_CUTSCENE_ASCENSION_S {
-            let u = ((e - PHASE3_CUTSCENE_BEAT1_END_S)
-                / (PHASE3_CUTSCENE_ASCENSION_S - PHASE3_CUTSCENE_BEAT1_END_S))
+            // Rip beats: tight, aggressive orbit around shoulders and chest; planted blade
+            // silhouette stays in the lower foreground.
+            let u = ((e - PHASE3_CUTSCENE_RIP_LEFT_S)
+                / (PHASE3_CUTSCENE_ASCENSION_S - PHASE3_CUTSCENE_RIP_LEFT_S))
                 .clamp(0.0, 1.0);
-            let orbit = -0.36 + 1.04 * u;
-            let rad = 3.12 + 0.34 * (u * std::f32::consts::PI).sin();
+            let orbit = -0.52 + 1.12 * u;
+            let rad = 2.55 + 0.25 * (u * std::f32::consts::PI).sin();
             let dir = (b_fwd * orbit.cos() + b_right * orbit.sin()).normalize_or_zero();
-            let cam_p = Vec3::new(b_pos.x, 0.0, b_pos.z) + dir * rad + Vec3::Y * (1.42 + 0.40 * u);
-            let look_p = Vec3::new(b_pos.x, 1.56 + 0.26 * u, b_pos.z);
+            let cam_p = ground + dir * rad + Vec3::Y * (1.38 + 0.22 * u);
+            let look_p = Vec3::new(b_pos.x, 1.46 + 0.16 * u, b_pos.z);
+            (cam_p, look_p)
+        } else if e < PHASE3_CUTSCENE_SWORD_PULL_S {
+            // MuscularAscension: dramatic low-angle crane-up and slight pullback on the colossus.
+            let u = ((e - PHASE3_CUTSCENE_ASCENSION_S)
+                / (PHASE3_CUTSCENE_SWORD_PULL_S - PHASE3_CUTSCENE_ASCENSION_S))
+                .clamp(0.0, 1.0);
+            let s = smooth(u);
+            let orbit = 0.60 * (1.0 - s) + 0.10 * s;
+            let rad = 3.00 + 1.30 * s;
+            let dir = (b_fwd * orbit.cos() + b_right * orbit.sin()).normalize_or_zero();
+            let cam_p = ground + dir * rad + Vec3::Y * (0.55 + 0.75 * s);
+            let look_p = Vec3::new(b_pos.x, 1.70 + 0.70 * s, b_pos.z);
             (cam_p, look_p)
         } else {
-            let u = ((e - PHASE3_CUTSCENE_ASCENSION_S)
-                / (PHASE3_CUTSCENE_CAMERA_RETURN_S - PHASE3_CUTSCENE_ASCENSION_S))
+            // SwordPullAndIgnite (and the held shot of CameraReturn): tight on the buried hilt and
+            // gripping hand, then a sweeping heroic pullback as the blade is wrenched free.
+            let u = ((e - PHASE3_CUTSCENE_SWORD_PULL_S)
+                / (PHASE3_CUTSCENE_CAMERA_RETURN_S - PHASE3_CUTSCENE_SWORD_PULL_S))
                 .clamp(0.0, 1.0);
-            let s = u * u * (3.0 - 2.0 * u);
-            let orbit = 0.68 * (1.0 - s) - 0.24 * s;
-            let rad = 3.40 + 2.85 * s;
+            let extract_u = SWORD_PULL_EXTRACT_FRAC;
+            let sweep = smooth((u - (extract_u - 0.10)) / 0.55);
+            let tight = 1.0 - sweep;
+            let orbit = 0.45 * tight - 0.30 * sweep;
+            let rad = 2.45 * tight + 6.10 * sweep;
             let dir = (b_fwd * orbit.cos() + b_right * orbit.sin()).normalize_or_zero();
-            let cam_p = Vec3::new(b_pos.x, 0.0, b_pos.z) + dir * rad + Vec3::Y * (1.38 + 0.22 * s);
-            let look_p = Vec3::new(b_pos.x, 1.86 + 0.44 * s, b_pos.z);
+            let cam_p = ground + dir * rad + Vec3::Y * (1.30 * tight + 1.05 * sweep);
+            let hilt = ground + b_fwd * 0.95 + Vec3::Y * 1.35;
+            let colossus = Vec3::new(b_pos.x, 2.25, b_pos.z);
+            let look_p = hilt.lerp(colossus, sweep);
             (cam_p, look_p)
         };
 
@@ -602,6 +641,7 @@ fn apply_camera_combat_trauma(
     mut riposte_reader: MessageReader<RiposteImpactMessage>,
     mut riposte_pullout_reader: MessageReader<RipostePulloutMessage>,
     mut cutscene_beat_reader: MessageReader<BossCutsceneBeatMessage>,
+    mut cutscene_sword_reader: MessageReader<BossCutsceneSwordMessage>,
     mut cam_q: Query<&mut CameraRig>,
 ) {
     let Ok(mut rig) = cam_q.single_mut() else {
@@ -625,11 +665,18 @@ fn apply_camera_combat_trauma(
         let bump = match ev.beat {
             BossCutsceneBeat::RipLeftPauldron | BossCutsceneBeat::RipRightPauldron => 0.38,
             BossCutsceneBeat::RipCuirass => 0.58,
-            BossCutsceneBeat::MuscularAscension => 0.85,
+            BossCutsceneBeat::MuscularAscension => 0.78,
             _ => 0.0,
         };
         if bump > 0.0 {
             rig.trauma = (rig.trauma + bump).min(1.0);
         }
+    }
+    for ev in cutscene_sword_reader.read() {
+        let bump = match ev.event {
+            CutsceneSwordEvent::PlantImpact => 0.68,
+            CutsceneSwordEvent::Extraction => 0.95,
+        };
+        rig.trauma = (rig.trauma + bump).min(1.0);
     }
 }

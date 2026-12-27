@@ -1110,44 +1110,67 @@ pub enum ActionState {
     },
 }
 
-/// Beat 1 end (`5.2s`): Kneel & slow, methodical spoken line (*"You made me do this. I need your foams."*).
+/// Beat 1 end (`5.2s`): Kneel & slow spoken line (*"You made me do this. I need your foams."*).
 pub const PHASE3_CUTSCENE_BEAT1_END_S: f32 = 5.2;
 
-/// Beat 2a start (`5.2s`): Deliberate left pauldron rip.
-pub const PHASE3_CUTSCENE_RIP_LEFT_S: f32 = 5.2;
+/// Sword-plant beat start (`5.2s`): blade driven point-down into the cobblestones.
+pub const PHASE3_CUTSCENE_SWORD_PLANT_S: f32 = 5.2;
 
-/// Beat 2b start (`6.2s`): Deliberate right pauldron rip.
-pub const PHASE3_CUTSCENE_RIP_RIGHT_S: f32 = 6.2;
+/// Left pauldron rip start (`7.4s`).
+pub const PHASE3_CUTSCENE_RIP_LEFT_S: f32 = 7.4;
 
-/// Beat 2c start (`7.2s`): Heavy two-handed iron cuirass tear-off.
-pub const PHASE3_CUTSCENE_RIP_CUIRASS_S: f32 = 7.2;
+/// Right pauldron rip start (`8.8s`).
+pub const PHASE3_CUTSCENE_RIP_RIGHT_S: f32 = 8.8;
 
-/// Beat 3 start (`8.4s`): Colossus ascension, bare-chested swap, reverse-grip flip & permanent flame ignition.
-pub const PHASE3_CUTSCENE_ASCENSION_S: f32 = 8.4;
+/// Cuirass tear-off start (`10.2s`).
+pub const PHASE3_CUTSCENE_RIP_CUIRASS_S: f32 = 10.2;
 
-/// Beat 4 start (`11.4s`): Smooth camera return to player at `PLAYER_SPAWN_POS`.
-pub const PHASE3_CUTSCENE_CAMERA_RETURN_S: f32 = 11.4;
+/// Colossus ascension start (`12.0s`).
+pub const PHASE3_CUTSCENE_ASCENSION_S: f32 = 12.0;
 
-/// Total duration (seconds) of Vaelor's extended 4-beat Phase 3 Transformation Cutscene.
-pub const PHASE3_CUTSCENE_DURATION_S: f32 = 12.8;
+/// Sword pull & ignite start (`14.0s`).
+pub const PHASE3_CUTSCENE_SWORD_PULL_S: f32 = 14.0;
+
+/// Camera return start (`16.8s`).
+pub const PHASE3_CUTSCENE_CAMERA_RETURN_S: f32 = 16.8;
+
+/// Total duration (seconds) of Vaelor's extended Phase 3 Transformation Cutscene.
+pub const PHASE3_CUTSCENE_DURATION_S: f32 = 18.2;
+
+/// Fraction into `SwordPlant` at which the blade tip hits stone and the prop handoff occurs.
+pub const SWORD_PLANT_IMPACT_FRAC: f32 = 0.45;
+
+/// Fraction into `SwordPullAndIgnite` at which the blade tears free and ignites.
+pub const SWORD_PULL_EXTRACT_FRAC: f32 = 0.38;
+
+/// Elapsed time (s) of the sword-plant impact frame.
+pub const PHASE3_SWORD_PLANT_IMPACT_S: f32 = PHASE3_CUTSCENE_SWORD_PLANT_S
+    + SWORD_PLANT_IMPACT_FRAC * (PHASE3_CUTSCENE_RIP_LEFT_S - PHASE3_CUTSCENE_SWORD_PLANT_S);
+
+/// Elapsed time (s) of the sword extraction / ignition frame.
+pub const PHASE3_SWORD_EXTRACT_S: f32 = PHASE3_CUTSCENE_SWORD_PULL_S
+    + SWORD_PULL_EXTRACT_FRAC * (PHASE3_CUTSCENE_CAMERA_RETURN_S - PHASE3_CUTSCENE_SWORD_PULL_S);
 
 /// Distinct choreographed beats within Vaelor's 35% HP Phase 3 Transformation Cutscene.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum BossCutsceneBeat {
-    /// Beat 1 (`0.0s–5.2s`): Kneel heavily, bow head, pause, and deliver *"You made me do this. I need your foams."*
+    /// `0.0s–5.2s`: Kneel heavily, bow head, deliver the spoken line.
     KneelDialogue,
-    /// Beat 2a (`5.2s–6.2s`): Deliberately wrench off left iron pauldron with sparks & metallic tearing audio.
+    /// `5.2s–7.4s`: Drive the greatsword point-down into the cobblestones and release it.
+    SwordPlant,
+    /// `7.4s–8.8s`: Wrench off left iron pauldron.
     RipLeftPauldron,
-    /// Beat 2b (`6.2s–7.2s`): Deliberately wrench off right iron pauldron with sparks & clatter.
+    /// `8.8s–10.2s`: Wrench off right iron pauldron.
     RipRightPauldron,
-    /// Beat 2c (`7.2s–8.4s`): Heavy two-handed cuirass tear-off with plate shards & clatter.
+    /// `10.2s–12.0s`: Two-handed cuirass tear-off.
     RipCuirass,
-    /// Beat 3 (`8.4s–11.4s`): Surge upright into towering bare-chested Phase 3 form (`boss_phase3.glb`),
-    /// unleash thunderous roar, flip flaming greatsword into permanent reverse grip, and erupt in embers.
+    /// `12.0s–14.0s`: Surge upright into the bare-chested Phase 3 form and roar.
     MuscularAscension,
-    /// Beat 4 (`11.4s–12.8s`): Smoothly interpolate camera back behind player at `PLAYER_SPAWN_POS`.
+    /// `14.0s–16.8s`: Rip the buried sword free; blade erupts in flames.
+    SwordPullAndIgnite,
+    /// `16.8s–18.2s`: Camera glides back behind the player.
     CameraReturn,
-    /// Cutscene complete (`12.8s`): Resume Phase 3 combat immediately.
+    /// Cutscene complete (`18.2s`): Resume Phase 3 combat immediately.
     Finished,
 }
 
@@ -1156,10 +1179,12 @@ impl BossCutsceneBeat {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::KneelDialogue => "KneelDialogue",
+            Self::SwordPlant => "SwordPlant",
             Self::RipLeftPauldron => "RipLeftPauldron",
             Self::RipRightPauldron => "RipRightPauldron",
             Self::RipCuirass => "RipCuirass",
             Self::MuscularAscension => "MuscularAscension",
+            Self::SwordPullAndIgnite => "SwordPullAndIgnite",
             Self::CameraReturn => "CameraReturn",
             Self::Finished => "Finished",
         }
@@ -1167,16 +1192,20 @@ impl BossCutsceneBeat {
 
     /// Evaluates the active beat for a given cutscene `elapsed` time in seconds.
     pub fn from_elapsed(elapsed: f32) -> Self {
-        if elapsed < PHASE3_CUTSCENE_RIP_LEFT_S {
+        if elapsed < PHASE3_CUTSCENE_SWORD_PLANT_S {
             Self::KneelDialogue
+        } else if elapsed < PHASE3_CUTSCENE_RIP_LEFT_S {
+            Self::SwordPlant
         } else if elapsed < PHASE3_CUTSCENE_RIP_RIGHT_S {
             Self::RipLeftPauldron
         } else if elapsed < PHASE3_CUTSCENE_RIP_CUIRASS_S {
             Self::RipRightPauldron
         } else if elapsed < PHASE3_CUTSCENE_ASCENSION_S {
             Self::RipCuirass
-        } else if elapsed < PHASE3_CUTSCENE_CAMERA_RETURN_S {
+        } else if elapsed < PHASE3_CUTSCENE_SWORD_PULL_S {
             Self::MuscularAscension
+        } else if elapsed < PHASE3_CUTSCENE_CAMERA_RETURN_S {
+            Self::SwordPullAndIgnite
         } else if elapsed < PHASE3_CUTSCENE_DURATION_S {
             Self::CameraReturn
         } else {
@@ -1199,6 +1228,10 @@ pub struct BossCutsceneState {
     pub cuirass_ripped: bool,
     pub phase3_form_active: bool,
     pub boss_scale_factor: f32,
+    /// True from the `SwordPlant` impact until the `SwordPullAndIgnite` extraction.
+    pub sword_planted: bool,
+    /// True from the `SwordPullAndIgnite` extraction for the rest of Phase 3.
+    pub sword_ignited: bool,
 }
 
 impl Default for BossCutsceneState {
@@ -1214,6 +1247,8 @@ impl Default for BossCutsceneState {
             cuirass_ripped: false,
             phase3_form_active: false,
             boss_scale_factor: 1.0,
+            sword_planted: false,
+            sword_ignited: false,
         }
     }
 }
@@ -1238,6 +1273,24 @@ pub struct BossCutsceneMessage {
 pub struct BossCutsceneBeatMessage {
     pub boss: Entity,
     pub beat: BossCutsceneBeat,
+    pub position: Vec3,
+    pub forward: Vec3,
+}
+
+/// Key sword moments inside the Phase 3 cutscene that need frame-exact VFX / audio / camera sync.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CutsceneSwordEvent {
+    /// Blade tip plunges into the flagstones (`SwordPlant` impact frame).
+    PlantImpact,
+    /// Blade tears free of the stone and erupts in flames (`SwordPullAndIgnite` extraction frame).
+    Extraction,
+}
+
+/// Emitted once on each [`CutsceneSwordEvent`] during the Phase 3 cutscene.
+#[derive(Message, Debug, Clone)]
+pub struct BossCutsceneSwordMessage {
+    pub boss: Entity,
+    pub event: CutsceneSwordEvent,
     pub position: Vec3,
     pub forward: Vec3,
 }
