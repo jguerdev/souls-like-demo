@@ -35,13 +35,26 @@ pub struct ActiveHitboxDebug {
 pub struct ActiveSwingTracker {
     pub already_hit: HashSet<Entity>,
     pub active_debug: Option<ActiveHitboxDebug>,
+    cached_melee: Option<CachedMeleeCollider>,
+}
+
+#[derive(Debug, Clone)]
+struct CachedMeleeCollider {
+    move_id: AttackId,
+    collider: Collider,
 }
 
 impl ActiveSwingTracker {
-    /// Clears hit deduplication records and debug shape state when starting or ending a swing.
+    /// Clears hit deduplication records, debug shape state, and cached collider when starting or ending a swing.
     pub fn reset(&mut self) {
         self.already_hit.clear();
         self.active_debug = None;
+        self.cached_melee = None;
+    }
+
+    /// Returns the move ID whose melee collider is currently cached, if any.
+    pub fn cached_melee_move(&self) -> Option<AttackId> {
+        self.cached_melee.as_ref().map(|cached| cached.move_id)
     }
 }
 
@@ -77,11 +90,28 @@ pub fn compute_hitbox_transform(
     (center, rot)
 }
 
-/// Builds the exact world-space collider, transform, and debug extents for `def.hitbox_shape`.
-pub fn build_melee_hitbox_shape(
-    attacker_tf: &Transform,
-    def: &AttackDef,
-) -> (Collider, Vec3, Quat, Vec3) {
+fn build_melee_collider(def: &AttackDef) -> Collider {
+    match def.hitbox_shape {
+        HitboxShape::ForwardCapsule | HitboxShape::WideArc => {
+            Collider::capsule(def.hitbox_radius, def.hitbox_half_length * 2.0)
+        }
+        HitboxShape::TightBox => {
+            let half = Vec3::new(
+                def.hitbox_radius,
+                def.hitbox_radius * 0.85,
+                def.hitbox_half_length,
+            );
+            Collider::cuboid(half.x * 2.0, half.y * 2.0, half.z * 2.0)
+        }
+        HitboxShape::VerticalCleave => {
+            let half = Vec3::new(def.hitbox_radius, 1.40, def.hitbox_half_length);
+            Collider::cuboid(half.x * 2.0, half.y * 2.0, half.z * 2.0)
+        }
+        HitboxShape::PerimeterSpin => Collider::cylinder(def.hitbox_radius, 1.8),
+    }
+}
+
+fn melee_hitbox_pose(attacker_tf: &Transform, def: &AttackDef) -> (Vec3, Quat, Vec3) {
     let forward =
         Vec3::new(attacker_tf.forward().x, 0.0, attacker_tf.forward().z).normalize_or_zero();
     let center = Vec3::new(
@@ -92,9 +122,7 @@ pub fn build_melee_hitbox_shape(
     match def.hitbox_shape {
         HitboxShape::ForwardCapsule => {
             let rot = attacker_tf.rotation * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-            let col = Collider::capsule(def.hitbox_radius, def.hitbox_half_length * 2.0);
             (
-                col,
                 center,
                 rot,
                 Vec3::new(def.hitbox_radius, def.hitbox_half_length, def.hitbox_radius),
@@ -103,9 +131,7 @@ pub fn build_melee_hitbox_shape(
         HitboxShape::WideArc => {
             // Oriented laterally along local X so cleaves sweep wide across the frontal arc.
             let rot = attacker_tf.rotation * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
-            let col = Collider::capsule(def.hitbox_radius, def.hitbox_half_length * 2.0);
             (
-                col,
                 center,
                 rot,
                 Vec3::new(def.hitbox_half_length, def.hitbox_radius, def.hitbox_radius),
@@ -117,25 +143,46 @@ pub fn build_melee_hitbox_shape(
                 def.hitbox_radius * 0.85,
                 def.hitbox_half_length,
             );
-            let col = Collider::cuboid(half.x * 2.0, half.y * 2.0, half.z * 2.0);
-            (col, center, attacker_tf.rotation, half)
+            (center, attacker_tf.rotation, half)
         }
         HitboxShape::VerticalCleave => {
             // Tall, narrow vertical cleave cuboid so timed side-rolls cleanly escape.
             let half = Vec3::new(def.hitbox_radius, 1.40, def.hitbox_half_length);
-            let col = Collider::cuboid(half.x * 2.0, half.y * 2.0, half.z * 2.0);
-            (col, center, attacker_tf.rotation, half)
+            (center, attacker_tf.rotation, half)
         }
-        HitboxShape::PerimeterSpin => {
-            let col = Collider::cylinder(def.hitbox_radius, 1.8);
-            (
-                col,
-                center,
-                Quat::IDENTITY,
-                Vec3::new(def.hitbox_radius, 0.9, def.hitbox_radius),
-            )
-        }
+        HitboxShape::PerimeterSpin => (
+            center,
+            Quat::IDENTITY,
+            Vec3::new(def.hitbox_radius, 0.9, def.hitbox_radius),
+        ),
     }
+}
+
+fn cached_melee_collider<'a>(
+    slot: &'a mut Option<CachedMeleeCollider>,
+    move_id: AttackId,
+    def: &AttackDef,
+) -> &'a Collider {
+    let needs_rebuild = slot.as_ref().is_none_or(|cached| cached.move_id != move_id);
+    if needs_rebuild {
+        *slot = Some(CachedMeleeCollider {
+            move_id,
+            collider: build_melee_collider(def),
+        });
+    }
+    &slot
+        .as_ref()
+        .expect("melee collider must be cached")
+        .collider
+}
+
+/// Builds the exact world-space collider, transform, and debug extents for `def.hitbox_shape`.
+pub fn build_melee_hitbox_shape(
+    attacker_tf: &Transform,
+    def: &AttackDef,
+) -> (Collider, Vec3, Quat, Vec3) {
+    let (center, rot, half_extents) = melee_hitbox_pose(attacker_tf, def);
+    (build_melee_collider(def), center, rot, half_extents)
 }
 
 /// Query tuple for combatants whose active attack windows are evaluated in [`hitbox_detection_system`].
@@ -157,8 +204,9 @@ pub struct HitboxOutputs<'w> {
 }
 
 /// Runs inside `FixedUpdate` (`SimSet::Hitbox`): evaluates active melee hitboxes (or Vaelor's
-/// expanding `1.5..8.5m` ash shockwave ring) via Avian3D `SpatialQuery::shape_intersections`,
-/// deduplicates against [`ActiveSwingTracker`], and emits [`HitAttemptMessage`]s.
+/// expanding `1.5..8.5m` ash shockwave ring) via Avian3D
+/// `SpatialQuery::shape_intersections_callback`, deduplicates against [`ActiveSwingTracker`],
+/// and emits [`HitAttemptMessage`]s.
 pub fn hitbox_detection_system(
     tick: Res<FixedTickCounter>,
     moves: Res<MoveTable>,
@@ -179,7 +227,9 @@ pub fn hitbox_detection_system(
             ..
         } = *state
         else {
-            tracker.active_debug = None;
+            if tracker.active_debug.is_some() {
+                tracker.active_debug = None;
+            }
             continue;
         };
 
@@ -213,7 +263,9 @@ pub fn hitbox_detection_system(
         }
 
         if !in_window {
-            tracker.active_debug = None;
+            if tracker.active_debug.is_some() {
+                tracker.active_debug = None;
+            }
             if *hitbox_opened && !*hitbox_closed && elapsed > def.active_end {
                 *hitbox_closed = true;
                 trace!(
@@ -265,34 +317,35 @@ pub fn hitbox_detection_system(
                 unblockable: def.unblockable,
             });
 
-            let hits = spatial_query.shape_intersections(
+            spatial_query.shape_intersections_callback(
                 &query_shape,
                 ring_center,
                 Quat::IDENTITY,
                 &filter,
+                |hb_entity| {
+                    let Ok((HurtboxOf(defender), hb_gtf)) = hurtboxes.get(hb_entity) else {
+                        return true;
+                    };
+                    if *defender == attacker_entity || !tracker.already_hit.insert(*defender) {
+                        return true;
+                    }
+                    let hb_pos = hb_gtf.translation();
+                    hit_writer.write(HitAttemptMessage {
+                        attacker: attacker_entity,
+                        defender: *defender,
+                        move_id,
+                        damage: def.damage * mult,
+                        poise_damage: def.poise_damage,
+                        parryable: def.parryable,
+                        unblockable: def.unblockable,
+                        hit_point: hb_pos,
+                        attack_dir: (hb_pos - ring_center).normalize_or_zero(),
+                    });
+                    true
+                },
             );
-            for hb_entity in hits {
-                let Ok((HurtboxOf(defender), hb_gtf)) = hurtboxes.get(hb_entity) else {
-                    continue;
-                };
-                if *defender == attacker_entity || !tracker.already_hit.insert(*defender) {
-                    continue;
-                }
-                let hb_pos = hb_gtf.translation();
-                hit_writer.write(HitAttemptMessage {
-                    attacker: attacker_entity,
-                    defender: *defender,
-                    move_id,
-                    damage: def.damage * mult,
-                    poise_damage: def.poise_damage,
-                    parryable: def.parryable,
-                    unblockable: def.unblockable,
-                    hit_point: hb_pos,
-                    attack_dir: (hb_pos - ring_center).normalize_or_zero(),
-                });
-            }
         } else {
-            let (shape, center, rot, half_extents) = build_melee_hitbox_shape(tf, def);
+            let (center, rot, half_extents) = melee_hitbox_pose(tf, def);
 
             tracker.active_debug = Some(ActiveHitboxDebug {
                 center,
@@ -306,13 +359,18 @@ pub fn hitbox_detection_system(
                 unblockable: def.unblockable,
             });
 
-            let hits = spatial_query.shape_intersections(&shape, center, rot, &filter);
-            for hb_entity in hits {
+            let ActiveSwingTracker {
+                already_hit,
+                cached_melee,
+                ..
+            } = &mut *tracker;
+            let shape = cached_melee_collider(cached_melee, move_id, def);
+            spatial_query.shape_intersections_callback(shape, center, rot, &filter, |hb_entity| {
                 let Ok((HurtboxOf(defender), hb_gtf)) = hurtboxes.get(hb_entity) else {
-                    continue;
+                    return true;
                 };
-                if *defender == attacker_entity || !tracker.already_hit.insert(*defender) {
-                    continue;
+                if *defender == attacker_entity || !already_hit.insert(*defender) {
+                    return true;
                 }
                 trace!(
                     target: "ashbound::hitbox",
@@ -333,7 +391,8 @@ pub fn hitbox_detection_system(
                     hit_point: hb_gtf.translation(),
                     attack_dir,
                 });
-            }
+                true
+            });
         }
     }
 }
