@@ -134,10 +134,17 @@ jobs:
       - name: Run rendered smoke test
         env:
           WGPU_BACKEND: vulkan
-          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
-          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
+          icd=$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)
+          if [ -z "$icd" ]; then
+            echo "No Lavapipe Vulkan ICD found under /usr/share/vulkan/icd.d"
+            ls -la /usr/share/vulkan/icd.d || true
+            exit 1
+          fi
+          echo "Using software Vulkan ICD: $icd"
+          export VK_ICD_FILENAMES="$icd"
+          export VK_DRIVER_FILES="$icd"
           mkdir -p /tmp/ashbound-ci/render
           xvfb-run -a -s "-screen 0 1280x720x24" \
             cargo run --locked --config .cargo/ci.toml -- \
