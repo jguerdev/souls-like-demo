@@ -263,14 +263,14 @@ pub struct CombatLogRecord {
     pub event: CombatLogEvent,
 }
 
-/// Maximum number of formatted summaries retained for the live `F4` overlay.
-const MAX_RECENT_SUMMARIES: usize = 32;
+/// Maximum number of recent records retained for the live `F4` overlay.
+const MAX_RECENT_ENTRIES: usize = 32;
 
 /// Tick-indexed JSONL combat telemetry writer & in-memory 32-entry ring buffer.
 #[derive(Resource)]
 pub struct CombatFlightRecorder {
     writer: Option<BufWriter<File>>,
-    recent: VecDeque<String>,
+    recent: VecDeque<CombatLogRecord>,
     total_events: u64,
     unflushed_count: u64,
 }
@@ -286,7 +286,7 @@ impl CombatFlightRecorder {
     pub fn in_memory() -> Self {
         Self {
             writer: None,
-            recent: VecDeque::with_capacity(MAX_RECENT_SUMMARIES),
+            recent: VecDeque::with_capacity(MAX_RECENT_ENTRIES),
             total_events: 0,
             unflushed_count: 0,
         }
@@ -316,7 +316,7 @@ impl CombatFlightRecorder {
                 );
                 Self {
                     writer: Some(BufWriter::new(file)),
-                    recent: VecDeque::with_capacity(MAX_RECENT_SUMMARIES),
+                    recent: VecDeque::with_capacity(MAX_RECENT_ENTRIES),
                     total_events: 0,
                     unflushed_count: 0,
                 }
@@ -335,19 +335,17 @@ impl CombatFlightRecorder {
 
     /// Appends a combat event record to both the in-memory ring buffer and the JSONL file.
     pub fn record(&mut self, tick: u64, time_s: f64, event: CombatLogEvent) {
-        let summary = event.short_summary(tick);
-        if self.recent.len() >= MAX_RECENT_SUMMARIES {
+        let record = CombatLogRecord {
+            tick,
+            time_s: (time_s * 1000.0).round() / 1000.0,
+            event,
+        };
+        self.total_events += 1;
+        if self.recent.len() >= MAX_RECENT_ENTRIES {
             self.recent.pop_front();
         }
-        self.recent.push_back(summary);
-        self.total_events += 1;
 
         if let Some(writer) = self.writer.as_mut() {
-            let record = CombatLogRecord {
-                tick,
-                time_s: (time_s * 1000.0).round() / 1000.0,
-                event,
-            };
             if let Err(err) = serde_json::to_writer(&mut *writer, &record)
                 .map_err(std::io::Error::other)
                 .and_then(|()| writeln!(writer))
@@ -365,6 +363,7 @@ impl CombatFlightRecorder {
                 }
             }
         }
+        self.recent.push_back(record);
     }
 
     /// Explicitly flushes buffered JSONL bytes to disk.
@@ -381,9 +380,12 @@ impl CombatFlightRecorder {
         }
     }
 
-    /// Returns the most recent human-readable summaries (up to 32 entries).
-    pub fn recent_entries(&self) -> &VecDeque<String> {
-        &self.recent
+    /// Returns the most recent human-readable summaries (up to 32 entries), formatted on demand.
+    pub fn recent_entries(&self) -> VecDeque<String> {
+        self.recent
+            .iter()
+            .map(|record| record.event.short_summary(record.tick))
+            .collect()
     }
 
     /// Total number of events recorded during this session.
