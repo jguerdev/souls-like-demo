@@ -1,0 +1,137 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  verify:
+    name: Lint, test, and smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang \
+            lld \
+            pkg-config \
+            libasound2-dev \
+            libudev-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libx11-dev \
+            libxi-dev \
+            libxcursor-dev \
+            libxrandr-dev \
+            libxinerama-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-ci
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Run tests
+        run: cargo test --locked
+
+      - name: Check optional features
+        run: |
+          cargo check --locked --features dev_dynamic
+          cargo check --locked --features fsr3
+
+      - name: Run headless smoke test
+        run: |
+          mkdir -p /tmp/ashbound-ci/headless
+          cargo run --locked --features dev_dynamic -- \
+            --headless \
+            --smoke-ticks 600 \
+            --combat-trace \
+            --log-dir /tmp/ashbound-ci/headless
+
+      - name: Validate smoke logs
+        run: python3 scripts/validate_smoke.py /tmp/ashbound-ci/headless
+
+  render-smoke:
+    name: Rendered smoke (software Vulkan)
+    runs-on: ubuntu-latest
+    needs: verify
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux and rendering dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang \
+            lld \
+            pkg-config \
+            libasound2-dev \
+            libudev-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libx11-dev \
+            libxi-dev \
+            libxcursor-dev \
+            libxrandr-dev \
+            libxinerama-dev \
+            xvfb \
+            libvulkan1 \
+            mesa-vulkan-drivers
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-ci
+
+      - name: Run rendered smoke test
+        env:
+          WGPU_BACKEND: vulkan
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+          VK_DRIVER_FILES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          mkdir -p /tmp/ashbound-ci/render
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            cargo run --locked --features dev_dynamic -- \
+              --smoke-frames 30 \
+              --width 640 \
+              --height 360 \
+              --quality LOW \
+              --no-vsync \
+              --log-dir /tmp/ashbound-ci/render
+
+      - name: Validate rendered smoke logs
+        run: python3 scripts/validate_smoke.py /tmp/ashbound-ci/render
