@@ -1,6 +1,9 @@
+use std::time::Instant;
+
 use bevy::ecs::query::QueryFilter;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
+use tracing::info;
 
 use crate::arena::{SlashRibbonMaterial, SlashRibbonUniform, SoftParticleMaterial};
 use crate::camera::CameraRig;
@@ -257,6 +260,7 @@ pub(crate) fn spawn_vfx_pools(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut slash_mats: ResMut<Assets<SlashRibbonMaterial>>,
 ) {
+    let started = Instant::now();
     let mut pool = VfxPool {
         sparks: EntityRingPool::with_capacity(SPARK_POOL_CAPACITY),
         slash_ribbons: EntityRingPool::with_capacity(SLASH_POOL_CAPACITY),
@@ -410,7 +414,21 @@ pub(crate) fn spawn_vfx_pools(
         pool.impact_puffs.push(e);
     }
 
+    let slot_count = pool.sparks.len()
+        + pool.slash_ribbons.len()
+        + pool.rings.len()
+        + pool.flash_lights.len()
+        + pool.fissures.len()
+        + pool.rock_slabs.len()
+        + pool.armor_shards.len()
+        + pool.impact_puffs.len();
     commands.insert_resource(pool);
+    info!(
+        target: "ashbound::startup",
+        elapsed_ms = format_args!("{:.2}", started.elapsed().as_secs_f64() * 1000.0),
+        slot_count,
+        "Spawned pooled combat VFX entity ring"
+    );
 }
 
 /// Parameters for activating a pooled ballistic spark or healing mote.

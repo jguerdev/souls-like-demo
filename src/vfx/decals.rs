@@ -1,4 +1,5 @@
 use std::f32::consts::FRAC_PI_2;
+use std::time::Instant;
 
 use bevy::ecs::query::QueryFilter;
 use bevy::light::NotShadowCaster;
@@ -9,6 +10,7 @@ use bevy::render::render_resource::{
     AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
 };
 use bevy::shader::ShaderRef;
+use tracing::info;
 
 use crate::arena::{ARENA_RADIUS, build_soft_card_mesh};
 use crate::boss::RematchRequestMessage;
@@ -153,6 +155,7 @@ pub(crate) fn spawn_battle_decal_pool(
     mut meshes: ResMut<Assets<Mesh>>,
     mut decal_mats: ResMut<Assets<BattleDecalMaterial>>,
 ) {
+    let started = Instant::now();
     let quad_mesh = meshes.add(build_soft_card_mesh(0.5, 0.5));
     let mut pool = BattleDecalPool {
         ring: EntityRingPool::with_capacity(BATTLE_DECAL_POOL_CAPACITY),
@@ -185,6 +188,12 @@ pub(crate) fn spawn_battle_decal_pool(
     }
 
     commands.insert_resource(pool);
+    info!(
+        target: "ashbound::startup",
+        elapsed_ms = format_args!("{:.2}", started.elapsed().as_secs_f64() * 1000.0),
+        pool_slots = BATTLE_DECAL_POOL_CAPACITY,
+        "Spawned pooled battle decal ring"
+    );
 }
 
 /// Parameters for placing a pooled persistent ground battle decal.

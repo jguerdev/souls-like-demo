@@ -1,4 +1,5 @@
 use std::f32::consts::TAU;
+use std::time::Instant;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
@@ -210,6 +211,7 @@ pub(crate) fn spawn_ambient_weather_batches(
     mut ambient_mats: ResMut<Assets<AmbientParticleMaterial>>,
     assets: Res<super::VfxAssets>,
 ) {
+    let started = Instant::now();
     let noise_tex = assets.noise_tex.clone();
 
     let ash_mat = ambient_mats.add(AmbientParticleMaterial {
@@ -283,4 +285,9 @@ pub(crate) fn spawn_ambient_weather_batches(
         MeshMaterial3d(drizzle_mat),
         Transform::IDENTITY,
     ));
+    tracing::info!(
+        target: "ashbound::startup",
+        elapsed_ms = format_args!("{:.2}", started.elapsed().as_secs_f64() * 1000.0),
+        "Spawned batched ambient weather meshes"
+    );
 }

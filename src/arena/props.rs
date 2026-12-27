@@ -1,4 +1,5 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
+use std::time::Instant;
 
 use bevy::light::{CascadeShadowConfigBuilder, FogVolume, NotShadowCaster, VolumetricLight};
 use bevy::prelude::*;
@@ -32,6 +33,7 @@ pub(crate) fn spawn_arena_visuals(
     mut meshes: ResMut<Assets<Mesh>>,
     arena_mats: Res<ArenaMaterials>,
 ) {
+    let started = Instant::now();
     // 1. High-segment tangented flagstone floor disc (kept as named entity for diagnostics)
     let floor_mesh = meshes.add(build_sanctuary_floor_disc_mesh(ARENA_RADIUS + 0.9, 0.4, 64));
     commands.spawn((
@@ -680,6 +682,7 @@ pub(crate) fn spawn_arena_visuals(
 
     info!(
         target: "ashbound::startup",
+        elapsed_ms = format_args!("{:.2}", started.elapsed().as_secs_f64() * 1000.0),
         braziers = BRAZIER_COUNT,
         merged_static_props = merged_instances,
         static_batches,

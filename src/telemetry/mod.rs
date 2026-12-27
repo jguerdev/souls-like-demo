@@ -525,6 +525,14 @@ fn update_frame_perf_monitor(
     }
 
     let is_headless = config.map(|c| c.headless).unwrap_or(false);
+    if !is_headless && perf.total_frames <= 10 {
+        info!(
+            target: "ashbound::perf",
+            frame = perf.total_frames,
+            frame_ms = format_args!("{dt_ms:.2}"),
+            "Startup frame timing"
+        );
+    }
     if !is_headless && perf.total_frames > 5 && dt_ms > 33.3 {
         perf.spike_count += 1;
         warn!(

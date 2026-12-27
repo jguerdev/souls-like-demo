@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::Instant;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
@@ -603,22 +604,30 @@ pub fn generate_rgba8_mipmaps(img: &mut Image, is_normal_map: bool) -> bool {
     true
 }
 
-/// Generates full mip chains for queued 2K/4K PNG/JPG PBR textures once `AssetServer` loads them.
+fn generate_next_pending_mipmap(
+    pending: &mut PendingMipmapTextures,
+    images: &mut Assets<Image>,
+) -> bool {
+    let Some(index) = pending
+        .pending
+        .iter()
+        .position(|(handle, _)| images.get(handle).is_some())
+    else {
+        return false;
+    };
+    let (handle, is_normal) = pending.pending.remove(index);
+    if let Some(mut img) = images.get_mut(&handle) {
+        generate_rgba8_mipmaps(&mut img, is_normal);
+    }
+    true
+}
+
+/// Generates full mip chains for queued 2K/4K PNG/JPG PBR textures incrementally, one per frame.
 pub(crate) fn generate_pending_texture_mipmaps(
     mut pending: ResMut<PendingMipmapTextures>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    if pending.pending.is_empty() {
-        return;
-    }
-    pending.pending.retain(|(handle, is_normal)| {
-        if let Some(mut img) = images.get_mut(handle) {
-            generate_rgba8_mipmaps(&mut img, *is_normal);
-            false
-        } else {
-            true
-        }
-    });
+    generate_next_pending_mipmap(&mut pending, &mut images);
 }
 
 /// Returns `true` if either external character `.glb` is missing and thus the procedural fallback
@@ -632,6 +641,7 @@ fn needs_fallback_metal_textures() -> bool {
 /// packed ARM (`R=AO, G=Roughness, B=Metallic`), Relief Parallax depth mapping, custom world-space
 /// anti-tiling / rain-puddle / moss-grime [`SanctuaryStoneMaterial`], and full mipmaps.
 pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMaterialSetupParams) {
+    let started = Instant::now();
     let noise_atlas = params.images.add(make_tileable_noise_atlas_image());
 
     let mut queue_mip = |opt: &Option<(Handle<Image>, bool)>, is_normal: bool| {
@@ -1006,4 +1016,70 @@ pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMat
         woven_cloth_normal,
         worn_leather_normal,
     });
+    info!(
+        target: "ashbound::startup",
+        elapsed_ms = format_args!("{:.2}", started.elapsed().as_secs_f64() * 1000.0),
+        pending_mipmaps = params.mip_queue.pending.len(),
+        "Prepared arena materials"
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tiny_mipmap_source_image() -> Image {
+        Image::new(
+            Extent3d {
+                width: 4,
+                height: 4,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            vec![255; 4 * 4 * 4],
+            TextureFormat::Rgba8Unorm,
+            RenderAssetUsages::default(),
+        )
+    }
+
+    #[test]
+    fn pending_texture_mipmaps_generate_at_most_one_per_frame() {
+        let mut images = Assets::<Image>::default();
+        let mut pending = PendingMipmapTextures::default();
+        let first = images.add(tiny_mipmap_source_image());
+        let second = images.add(tiny_mipmap_source_image());
+        pending.pending.push((first.clone(), false));
+        pending.pending.push((second.clone(), false));
+
+        assert!(generate_next_pending_mipmap(&mut pending, &mut images));
+        assert_eq!(pending.pending.len(), 1);
+        assert_eq!(
+            images
+                .get(&first)
+                .unwrap()
+                .texture_descriptor
+                .mip_level_count,
+            3
+        );
+        assert_eq!(
+            images
+                .get(&second)
+                .unwrap()
+                .texture_descriptor
+                .mip_level_count,
+            1
+        );
+
+        assert!(generate_next_pending_mipmap(&mut pending, &mut images));
+        assert!(pending.pending.is_empty());
+        assert_eq!(
+            images
+                .get(&second)
+                .unwrap()
+                .texture_descriptor
+                .mip_level_count,
+            3
+        );
+        assert!(!generate_next_pending_mipmap(&mut pending, &mut images));
+    }
 }
