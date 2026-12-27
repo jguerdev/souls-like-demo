@@ -1,0 +1,40 @@
+name: Install Linux dependencies
+description: Install system packages required to build and test Ashbound.
+
+inputs:
+  rendering:
+    description: Also install Xvfb and software Vulkan packages for rendered smoke tests.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Install packages
+      shell: bash
+      run: |
+        packages=(
+          clang
+          lld
+          pkg-config
+          glslang-tools
+          libvulkan-dev
+          libasound2-dev
+          libudev-dev
+          libwayland-dev
+          libxkbcommon-dev
+          libx11-dev
+          libxi-dev
+          libxcursor-dev
+          libxrandr-dev
+          libxinerama-dev
+        )
+        if [ "${{ inputs.rendering }}" = "true" ]; then
+          packages+=(
+            xvfb
+            libvulkan1
+            mesa-vulkan-drivers
+          )
+        fi
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends "${packages[@]}"

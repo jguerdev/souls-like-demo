@@ -21,26 +21,12 @@ jobs:
   verify:
     name: Lint, test, and smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            clang \
-            lld \
-            pkg-config \
-            libasound2-dev \
-            libudev-dev \
-            libwayland-dev \
-            libxkbcommon-dev \
-            libx11-dev \
-            libxi-dev \
-            libxcursor-dev \
-            libxrandr-dev \
-            libxinerama-dev
+        uses: ./.github/actions/install-linux-deps
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -51,6 +37,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux-ci
+          cache-on-failure: true
 
       - name: Check formatting
         run: cargo fmt --check
@@ -87,24 +74,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install Linux and rendering dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            clang \
-            lld \
-            pkg-config \
-            libasound2-dev \
-            libudev-dev \
-            libwayland-dev \
-            libxkbcommon-dev \
-            libx11-dev \
-            libxi-dev \
-            libxcursor-dev \
-            libxrandr-dev \
-            libxinerama-dev \
-            xvfb \
-            libvulkan1 \
-            mesa-vulkan-drivers
+        uses: ./.github/actions/install-linux-deps
+        with:
+          rendering: "true"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -115,6 +87,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux-ci
+          cache-on-failure: true
 
       - name: Run rendered smoke test
         env:
