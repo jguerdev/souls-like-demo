@@ -132,12 +132,12 @@ pub fn damage_resolve_system(
     let parry_writer = &mut writers.parry;
     let stagger_writer = &mut writers.stagger;
     let cutscene_invuln = tuning.cutscene.as_deref().is_some_and(|c| c.active);
-    let attempts: Vec<HitAttemptMessage> = hit_reader.read().cloned().collect();
     if cutscene_invuln {
+        for _ in hit_reader.read() {}
         return;
     }
 
-    for attempt in attempts {
+    for attempt in hit_reader.read() {
         let attacker_name = combatants
             .get(attempt.attacker)
             .map(|(r, ..)| r.actor_name())
