@@ -18,10 +18,12 @@ cargo run --features dev_dynamic
 ### 3. Automated Headless & Rendered Smoke Tests
 ```bash
 # Headless 600-tick synthetic duel against Vaelor + full combat trace JSONL
-cargo run --features dev_dynamic -- --headless --smoke-ticks 600 --combat-trace
+cargo run --features dev_dynamic -- --headless --smoke-ticks 600 --combat-trace --log-dir /tmp/ashbound-smoke
+python3 scripts/validate_smoke.py /tmp/ashbound-smoke
 
 # Full Vulkan PBR windowed render check (180 frames)
-cargo run --features dev_dynamic -- --smoke-frames 180
+cargo run --features dev_dynamic -- --smoke-frames 180 --log-dir /tmp/ashbound-render
+python3 scripts/validate_smoke.py /tmp/ashbound-render
 ```
 
 ### 4. Verification Suite
@@ -30,6 +32,9 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
+
+## CI/CD
+GitHub Actions runs formatting, strict Clippy, tests, optional-feature checks, headless smoke telemetry validation, and a software-Vulkan rendered smoke on every pull request and push to `main`. Pushing a `v*` tag builds a Linux release bundle, runs the release binary through the headless smoke, and attaches the bundle to a GitHub Release; the release workflow can also be dispatched manually to produce an artifact.
 
 ## Controls (Simultaneous KB+M & Gamepad Hot-Swap)
 
