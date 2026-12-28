@@ -1,9 +1,11 @@
 //! Graybox visuals for the level: stone blocks, gate fog, and checkpoint swords.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
+use tracing::warn;
 
 use crate::arena::{
     ArenaMaterials, FogGateMesh, StaticMeshBatcher, build_beveled_stone_block_mesh,
@@ -34,13 +36,30 @@ impl Plugin for WorldVisualPlugin {
 fn spawn_level_visuals(
     mut commands: Commands,
     level: Res<LevelDef>,
+    asset_server: Res<AssetServer>,
     arena_mats: Res<ArenaMaterials>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut standard_mats: ResMut<Assets<StandardMaterial>>,
 ) {
+    let scene = level.scene.as_deref().filter(|path| {
+        let found = Path::new("assets").join(path).exists();
+        if !found {
+            warn!(target: "ashbound::assets", path, "Level scene not found; drawing the graybox");
+        }
+        found
+    });
+    if let Some(path) = scene {
+        commands.spawn((
+            Name::new("LevelScene"),
+            WorldAssetRoot(
+                asset_server.load(GltfAssetLabel::Scene(0).from_asset(path.to_string())),
+            ),
+        ));
+    }
+
     let mut batches: HashMap<StoneKind, StaticMeshBatcher> = HashMap::new();
     for solid in level.solids() {
-        if solid.stone != StoneKind::Hidden {
+        if scene.is_none() && solid.stone != StoneKind::Hidden {
             batches.entry(solid.stone).or_default().push_mesh(
                 &build_beveled_stone_block_mesh(solid.size, 0.04, STONE_TILE_M),
                 solid.transform,
