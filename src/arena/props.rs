@@ -333,7 +333,7 @@ pub(crate) fn spawn_arena_visuals(
             PointLight {
                 color: Color::srgb(1.0, 0.46, 0.12),
                 intensity: base_intensity,
-                range: 24.0,
+                range: 16.0,
                 radius: 0.42,
                 shadow_maps_enabled: false,
                 ..default()

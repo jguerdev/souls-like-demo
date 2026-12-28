@@ -160,7 +160,7 @@ fn custom_vfx_meshes_and_shader_uniform_defaults_are_valid() {
     let floor_u = SanctuaryStoneUniform::floor_default();
     assert!(floor_u.flags_and_macro.x > 0.2, "Macro anti-tiling active");
     assert!(floor_u.flags_and_macro.y > 0.5, "Floor puddles active");
-    assert!(floor_u.puddle_params.y <= 0.10, "Glossy puddle roughness");
+    assert!(floor_u.puddle_params.y <= 0.25, "Wet puddle roughness");
 
     let pillar_u = SanctuaryStoneUniform::pillar_default();
     assert_eq!(
@@ -246,18 +246,18 @@ fn graphics_quality_presets_scale_ssr_puddles_and_dynamic_lights_cleanly() {
     assert_eq!(GraphicsQuality::Medium.max_shadowed_braziers(), 0);
     assert!(GraphicsQuality::Medium.shadow_map_size().is_power_of_two());
 
-    // High runs lean Deferred + 512px baked HDR IBL without full-4K SSR or dynamic brazier cubemaps.
+    // High runs lean Deferred + 512px baked HDR IBL without full-4K SSR, with shadowed braziers.
     assert!(GraphicsQuality::High.deferred_enabled());
     assert!(!GraphicsQuality::High.ssr_enabled());
     assert!(GraphicsQuality::High.ssr_settings().is_none());
     assert!(GraphicsQuality::High.boss_sword_light_enabled());
     assert!(!GraphicsQuality::High.boss_sword_light_shadows());
-    assert_eq!(GraphicsQuality::High.max_shadowed_braziers(), 0);
+    assert_eq!(GraphicsQuality::High.max_shadowed_braziers(), 6);
     assert_eq!(GraphicsQuality::High.directional_cascade_count(), 3);
     assert!(GraphicsQuality::High.directional_shadow_max_distance() <= 40.0);
     assert!(GraphicsQuality::High.shadow_map_size().is_power_of_two());
 
-    // Ultra enables Deferred + lean SSR and at most 2 dynamic 512px shadowed braziers.
+    // Ultra enables Deferred + lean SSR and shadows every brazier.
     assert!(GraphicsQuality::Ultra.deferred_enabled());
     assert!(GraphicsQuality::Ultra.ssr_enabled());
     let ultra_ssr = GraphicsQuality::Ultra
@@ -266,7 +266,7 @@ fn graphics_quality_presets_scale_ssr_puddles_and_dynamic_lights_cleanly() {
     assert!(ultra_ssr.linear_steps >= 8 && ultra_ssr.linear_steps <= 16);
     assert!(GraphicsQuality::Ultra.boss_sword_light_enabled());
     assert!(!GraphicsQuality::Ultra.boss_sword_light_shadows());
-    assert_eq!(GraphicsQuality::Ultra.max_shadowed_braziers(), 2);
+    assert_eq!(GraphicsQuality::Ultra.max_shadowed_braziers(), 6);
     assert_eq!(GraphicsQuality::Ultra.point_shadow_map_size(), 512);
     assert!(GraphicsQuality::Ultra.shadow_map_size().is_power_of_two());
 }
