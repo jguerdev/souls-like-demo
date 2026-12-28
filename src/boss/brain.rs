@@ -27,6 +27,7 @@ use crate::enemy::attack::{EnemyAttackStart, begin_enemy_attack};
 use crate::enemy::reaction::{ReactionKind, tick_reaction};
 use crate::player::{Player, PlayerLocomotion};
 use crate::telemetry::{CombatFlightRecorder, CombatLogEvent, FixedTickCounter};
+use crate::world::encounter::BossEncounter;
 
 /// Everything Vaelor's brain reads and writes about himself.
 #[derive(QueryData)]
@@ -64,6 +65,7 @@ pub(super) struct BossAiSimContext<'w> {
     tick: Res<'w, FixedTickCounter>,
     cfg: Res<'w, CombatConfig>,
     moves: Res<'w, MoveTable>,
+    encounter: Res<'w, BossEncounter>,
 }
 
 /// Bundled message writers for [`boss_ai_and_state_system`].
@@ -120,6 +122,10 @@ pub(super) fn boss_ai_and_state_system(
     let (Ok(mut player), Ok(mut boss)) = (player_q.single_mut(), boss_q.single_mut()) else {
         return;
     };
+    if *ctx.encounter == BossEncounter::Dormant {
+        boss.body.desired_velocity = Vec3::ZERO;
+        return;
+    }
     let dt = ctx.time.delta_secs();
 
     tick_boss_timers(&mut boss.brain, dt);

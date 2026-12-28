@@ -34,6 +34,7 @@ use crate::ui::{
 };
 use crate::vfx::VfxPlugin;
 use crate::world::WorldPlugin;
+use crate::world::visuals::WorldVisualPlugin;
 
 /// Headless simulation plugin bundle — contains all deterministic gameplay, Avian3D
 /// physics, arena colliders, player controller, combat core, Vaelor boss AI, and
@@ -71,6 +72,7 @@ impl Plugin for GamePlugin {
             VfxPlugin,
             CombatAudioPlugin,
             HudPlugin,
+            WorldVisualPlugin,
         ));
     }
 }

@@ -1,5 +1,6 @@
 pub mod debug_hud;
 pub mod hud_icons;
+pub mod notice;
 pub mod settings_menu;
 
 use bevy::prelude::*;
@@ -13,6 +14,7 @@ use crate::combat::{CameraBasis, HealEmptyMessage, LockOnTarget, PrayerSpokenMes
 use crate::enemy::EnemyBody;
 use crate::input::{BindableAction, InputDevice, KeyBindings, PlayerInputState};
 use crate::player::Player;
+use crate::ui::notice::{spawn_checkpoint_notice, update_checkpoint_notice};
 
 pub use debug_hud::{DebugHudPlugin, DebugHudState};
 pub use hud_icons::{
@@ -217,7 +219,8 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((DebugHudPlugin, SettingsMenuPlugin))
-            .add_systems(Startup, spawn_souls_hud)
+            .add_systems(Startup, (spawn_souls_hud, spawn_checkpoint_notice))
+            .add_systems(Update, update_checkpoint_notice)
             .add_systems(
                 Update,
                 (
@@ -905,7 +908,7 @@ pub fn spawn_souls_hud(mut commands: Commands, mut images: ResMut<Assets<Image>>
                 .with_children(|pill| {
                     pill.spawn((
                         OutcomeBannerSubtitle,
-                        Text::new("Press [Enter] or [Space] for Instant Rematch"),
+                        Text::new("Press [Enter] or [Space] to Rise Again"),
                         TextFont::from_font_size(16.0),
                         TextColor(Color::srgb(0.92, 0.89, 0.82)),
                     ));
@@ -1591,6 +1594,9 @@ fn update_controls_legend(
     *last_device = Some(input.active_device);
 }
 
+/// Seconds the victory banner stays up before giving the view back to the player.
+const VICTORY_BANNER_S: f32 = 6.0;
+
 /// Outcome banner display state cached to prevent redundant text/visibility writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum OutcomeBannerState {
@@ -1618,7 +1624,7 @@ struct OutcomeBannerUi<'w, 's> {
     subtitle: OutcomeSubQuery<'w, 's>,
 }
 
-/// Displays the victory or defeat banner with device-specific rematch hints once either combatant dies.
+/// Displays the defeat banner until the player respawns, or the victory banner for a few seconds.
 fn update_outcome_banner(
     cutscene: Option<Res<BossCutsceneState>>,
     input: Res<PlayerInputState>,
@@ -1644,7 +1650,7 @@ fn update_outcome_banner(
 
     let next_state = if p_state.is_dead() {
         OutcomeBannerState::PlayerDead
-    } else if b_state.is_dead() {
+    } else if matches!(b_state, ActionState::Dead { elapsed } if *elapsed < VICTORY_BANNER_S) {
         OutcomeBannerState::BossDead
     } else {
         OutcomeBannerState::Hidden
@@ -1674,11 +1680,21 @@ fn update_outcome_banner(
                 }
             }
             if let Ok(mut s) = banner_ui.subtitle.single_mut() {
-                let rematch_hint = match input.active_device {
-                    InputDevice::KeyboardMouse => {
-                        format!("Press {} for Instant Rematch", keybinds.rematch_prompt())
+                let rematch_hint = match (next_state, input.active_device) {
+                    (OutcomeBannerState::PlayerDead, InputDevice::KeyboardMouse) => {
+                        format!("Press {} to Rise Again", keybinds.rematch_prompt())
                     }
-                    InputDevice::Gamepad => "Press [A] or [Start] for Instant Rematch".to_string(),
+                    (OutcomeBannerState::PlayerDead, InputDevice::Gamepad) => {
+                        "Press [A] or [Start] to Rise Again".to_string()
+                    }
+                    (_, InputDevice::KeyboardMouse) => format!(
+                        "The way north is open. Press [{}] in the arena for a Rematch",
+                        keybinds.label(BindableAction::Rematch)
+                    ),
+                    (_, InputDevice::Gamepad) => {
+                        "The way north is open. Press [A] or [Start] in the arena for a Rematch"
+                            .to_string()
+                    }
                 };
                 if s.0 != rematch_hint {
                     s.0 = rematch_hint;

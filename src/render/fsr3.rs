@@ -16,7 +16,7 @@ use bevy::prelude::*;
 use bevy::render::camera::{MipBias, TemporalJitter};
 use serde::{Deserialize, Serialize};
 
-use crate::boss::RematchRequestMessage;
+use crate::world::respawn::WorldResetMessage;
 
 #[cfg(feature = "fsr3")]
 mod gpu {
@@ -712,7 +712,7 @@ pub struct Fsr3Plugin;
 impl Plugin for Fsr3Plugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Fsr3RuntimeStats>()
-            .add_systems(Update, reset_fsr3_on_rematch);
+            .add_systems(Update, reset_fsr3_on_world_reset);
 
         #[cfg(feature = "fsr3")]
         app.add_systems(Update, gpu::sync_runtime_stats_to_main);
@@ -727,13 +727,13 @@ impl Plugin for Fsr3Plugin {
     }
 }
 
-/// Automatically flags `Fsr3Upscaler::reset = true` for 1 frame whenever a rematch resets player
+/// Automatically flags `Fsr3Upscaler::reset = true` for 1 frame whenever the world resets player
 /// and boss transforms discontinuously, preventing single-frame ghosting smears.
-fn reset_fsr3_on_rematch(
-    mut rematch_reader: MessageReader<RematchRequestMessage>,
+fn reset_fsr3_on_world_reset(
+    mut reset_reader: MessageReader<WorldResetMessage>,
     mut upscalers: Query<&mut Fsr3Upscaler>,
 ) {
-    if rematch_reader.read().next().is_none() {
+    if reset_reader.read().next().is_none() {
         return;
     }
     for mut upscaler in &mut upscalers {

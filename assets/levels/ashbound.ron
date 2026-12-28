@@ -1,0 +1,38 @@
+// The walkable world around the Ashbound Sanctuary.
+//
+// The sanctuary itself (r = 22 m, floor at y = 0) is built in code at the world origin.
+// +Z is south (the approach), -Z is north (the exit). Distances are meters, angles degrees.
+//
+// blocks:      `top` is the center of the walkable top face; `size` is (width x, height y, length z).
+// ramps:       sloped slabs whose walkable surface runs from `from` to `to`.
+// gates:       closed by the boss encounter; `at` is the collider center. `fog` is the veil (width, height).
+// checkpoints: touching one saves progress, heals, and refills flasks; `spawn` is where feet land.
+(
+    start: "threshold",
+    blocks: [
+        // South landing, just outside the boss gate
+        (top: (0.0, 0.0, 29.2), size: (9.6, 1.0, 11.0), stone: Floor),
+        (top: (-4.4, 1.2, 29.2), size: (0.8, 2.2, 11.0), stone: Wall),
+        (top: (4.4, 1.2, 29.2), size: (0.8, 2.2, 11.0), stone: Wall),
+        (top: (0.0, 1.2, 34.3), size: (9.6, 2.2, 0.8), stone: Wall),
+        // North landing, beyond the apse
+        (top: (0.0, 0.0, -29.2), size: (9.6, 1.0, 11.0), stone: Floor),
+        (top: (-4.4, 1.2, -29.2), size: (0.8, 2.2, 11.0), stone: Wall),
+        (top: (4.4, 1.2, -29.2), size: (0.8, 2.2, 11.0), stone: Wall),
+        (top: (0.0, 1.2, -34.3), size: (9.6, 2.2, 0.8), stone: Wall),
+        // Masonry framing both openings in the sanctuary wall
+        (top: (-2.55, 5.0, 22.55), size: (1.8, 5.0, 1.2), stone: Hidden),
+        (top: (2.55, 5.0, 22.55), size: (1.8, 5.0, 1.2), stone: Hidden),
+        (top: (-2.77, 5.0, -22.55), size: (0.86, 5.0, 1.2), stone: Hidden),
+        (top: (2.77, 5.0, -22.55), size: (0.86, 5.0, 1.2), stone: Hidden),
+    ],
+    ramps: [],
+    gates: [
+        (id: "south_gate", role: Entrance, at: (0.0, 2.5, 22.55), size: (6.39271, 5.0, 1.2), fog: (4.9, 8.3)),
+        (id: "north_gate", role: Exit, at: (0.0, 2.5, -22.55), size: (6.39271, 5.0, 1.2), fog: (5.4, 9.6)),
+    ],
+    checkpoints: [
+        (id: "threshold", name: "Warden's Threshold", at: (-1.9, 0.0, 25.4), spawn: (0.0, 0.0, 28.5)),
+        (id: "beyond", name: "Beyond the Apse", at: (1.9, 0.0, -31.2), spawn: (0.0, 0.0, -28.0)),
+    ],
+)
