@@ -10,6 +10,7 @@ use crate::camera::CameraRig;
 use crate::combat::state::{ActionState, BossCutsceneState, CombatConfig, can_riposte_target};
 use crate::combat::vitals::{HealingFlask, Health, Poise, Stamina};
 use crate::combat::{CameraBasis, HealEmptyMessage, LockOnTarget, PrayerSpokenMessage};
+use crate::enemy::EnemyBody;
 use crate::input::{BindableAction, InputDevice, KeyBindings, PlayerInputState};
 use crate::player::Player;
 
@@ -1437,7 +1438,7 @@ fn update_lock_on_reticle(
     cutscene: Option<Res<BossCutsceneState>>,
     basis: Res<CameraBasis>,
     cam_q: Query<(&Camera, &GlobalTransform), With<CameraRig>>,
-    targets: Query<(&GlobalTransform, &LockOnTarget)>,
+    targets: Query<(&GlobalTransform, &LockOnTarget, &EnemyBody)>,
     mut reticle_q: Query<(&mut Node, &mut Visibility), With<LockOnReticleNode>>,
 ) {
     let Ok((mut node, mut vis)) = reticle_q.single_mut() else {
@@ -1454,9 +1455,9 @@ fn update_lock_on_reticle(
     };
 
     if let Some(target_e) = basis.locked_target
-        && let Ok((target_gtf, lock)) = targets.get(target_e)
+        && let Ok((target_gtf, lock, body)) = targets.get(target_e)
     {
-        let world_pos = target_gtf.translation() + Vec3::Y * (lock.lock_height - 1.38);
+        let world_pos = target_gtf.translation() + Vec3::Y * (lock.lock_height - body.center_y);
         if let Ok(screen_pos) = camera.world_to_viewport(cam_gtf, world_pos) {
             let next_left = Val::Px(screen_pos.x - 11.0);
             let next_top = Val::Px(screen_pos.y - 11.0);

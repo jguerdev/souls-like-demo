@@ -30,9 +30,9 @@ pub use crate::vfx::pool::{
 };
 use crate::vfx::pool::{
     ArmorShardSpawnSpec, FissureSpawnSpec, FlashLightSpawnSpec, ImpactPuffSpawnSpec, RingSpawnSpec,
-    RockSlabSpawnSpec, SlashSpawnSpec, SparkSpawnSpec, emit_pooled_armor_shard,
+    RockSlabSpawnSpec, SlashSpawnSpec, SparkSpawnSpec, VfxFloor, emit_pooled_armor_shard,
     emit_pooled_fissure, emit_pooled_flash_light, emit_pooled_impact_puff, emit_pooled_ring,
-    emit_pooled_rock_slab, emit_pooled_slash, emit_pooled_spark, spawn_vfx_pools,
+    emit_pooled_rock_slab, emit_pooled_slash, emit_pooled_spark, spawn_vfx_pools, sync_vfx_floor,
     update_armor_shard_debris, update_erupting_rock_slabs, update_expanding_vfx,
     update_flash_lights, update_ground_fissures, update_impact_puffs, update_spark_particles,
 };
@@ -242,6 +242,7 @@ struct CombatBurstPoolParams<'w, 's> {
 /// Bundled pooled decal + impact-puff writers for tactile blood mist, dust plumes, and floor scars.
 #[derive(SystemParam)]
 struct DecalAndPuffParams<'w, 's> {
+    floor: Res<'w, VfxFloor>,
     budget: Res<'w, BattleDecalBudget>,
     decal_pool: ResMut<'w, BattleDecalPool>,
     decal_mats: ResMut<'w, Assets<BattleDecalMaterial>>,
@@ -264,6 +265,7 @@ impl Plugin for VfxPlugin {
         ))
         .init_resource::<BossMoveVfxTracker>()
         .init_resource::<BattleDecalBudget>()
+        .init_resource::<VfxFloor>()
         .add_systems(
             Startup,
             (
@@ -276,6 +278,7 @@ impl Plugin for VfxPlugin {
             )
                 .chain(),
         )
+        .add_systems(PreUpdate, sync_vfx_floor)
         .add_systems(
             Update,
             (
@@ -666,6 +669,7 @@ fn spawn_damage_sparks_vfx(
                     ev.hit_point.x + ev.attack_dir.x * 0.35,
                     ev.hit_point.z + ev.attack_dir.z * 0.35,
                 ),
+                floor_y: fx.floor.0,
                 yaw,
                 radius: splat_r,
                 lifetime: 18.0,
@@ -1399,6 +1403,7 @@ fn spawn_boss_move_vfx_system(mut p: BossMoveVfxParams, boss_q: BossVfxQuery) {
                 &mut p.fx.decals,
                 DecalSpawnSpec {
                     xz: Vec2::new(center_pt.x, center_pt.z),
+                    floor_y: p.fx.floor.0,
                     yaw,
                     radius: 2.85,
                     lifetime: 22.0,
@@ -1477,6 +1482,7 @@ fn spawn_boss_move_vfx_system(mut p: BossMoveVfxParams, boss_q: BossVfxQuery) {
                 &mut p.fx.decals,
                 DecalSpawnSpec {
                     xz: Vec2::new(center.x, center.z),
+                    floor_y: p.fx.floor.0,
                     yaw: 0.0,
                     radius: if is_tectonic { 3.4 } else { 2.6 },
                     lifetime: 24.0,
@@ -1687,6 +1693,7 @@ fn spawn_boss_move_vfx_system(mut p: BossMoveVfxParams, boss_q: BossVfxQuery) {
                 &mut p.fx.decals,
                 DecalSpawnSpec {
                     xz: Vec2::new(center.x, center.z),
+                    floor_y: p.fx.floor.0,
                     yaw: 0.0,
                     radius: if is_jump_slam { 2.8 } else { 2.1 },
                     lifetime: 22.0,
@@ -1783,6 +1790,7 @@ fn spawn_boss_move_vfx_system(mut p: BossMoveVfxParams, boss_q: BossVfxQuery) {
                 &mut p.fx.decals,
                 DecalSpawnSpec {
                     xz: Vec2::new(impact_pt.x, impact_pt.z),
+                    floor_y: p.fx.floor.0,
                     yaw: (-forward.x).atan2(-forward.z),
                     radius: if is_inferno { 2.35 } else { 1.65 },
                     lifetime: 20.0,
