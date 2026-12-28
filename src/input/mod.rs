@@ -96,6 +96,9 @@ pub struct PlayerInputState {
     pub heal_just_pressed: bool,
     pub lock_on_just_pressed: bool,
     pub rematch_just_pressed: bool,
+    /// Like `rematch_just_pressed`, but never set by a key shared with dodging, so it is safe to
+    /// act on while the player can still move.
+    pub challenge_just_pressed: bool,
     pub debug_overlay_toggled: bool,
     pub debug_feed_toggled: bool,
     pub active_device: InputDevice,
@@ -113,6 +116,7 @@ impl PlayerInputState {
         self.parry_just_pressed = false;
         self.heal_just_pressed = false;
         self.rematch_just_pressed = false;
+        self.challenge_just_pressed = false;
     }
 
     /// Clears camera-owned latches once the camera system consumes them.
@@ -220,6 +224,9 @@ fn sample_player_input(
     let kb_heal = keybinds.just_pressed(BindableAction::Heal, keys, mouse_buttons);
     let kb_lock_on = keybinds.just_pressed(BindableAction::LockOn, keys, mouse_buttons);
     let kb_rematch = keybinds.just_pressed(BindableAction::Rematch, keys, mouse_buttons);
+    let kb_challenge = keybinds
+        .get(BindableAction::Rematch)
+        .just_pressed(keys, mouse_buttons);
     let kb_debug_overlay = keybinds.just_pressed(BindableAction::DebugOverlay, keys, mouse_buttons);
     let kb_debug_feed = keybinds.just_pressed(BindableAction::DebugFeed, keys, mouse_buttons);
 
@@ -337,6 +344,9 @@ fn sample_player_input(
     }
     if kb_rematch || pad_rematch {
         input.rematch_just_pressed = true;
+    }
+    if kb_challenge || pad_rematch {
+        input.challenge_just_pressed = true;
     }
     if kb_debug_overlay || pad_debug_overlay {
         input.debug_overlay_toggled = true;
