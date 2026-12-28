@@ -37,6 +37,8 @@ pub struct RunConfig {
     pub quality: Option<String>,
     pub no_vsync: bool,
     pub fullscreen: bool,
+    /// Checkpoint id (or `sanctuary`) to begin at instead of the default.
+    pub start: Option<String>,
     pub log_dir: PathBuf,
     pub write_files: bool,
 }
@@ -57,6 +59,7 @@ impl Default for RunConfig {
             quality: None,
             no_vsync: false,
             fullscreen: false,
+            start: None,
             log_dir: PathBuf::from("logs"),
             write_files: true,
         }
@@ -111,6 +114,11 @@ impl RunConfig {
                         config.inspect_view = Some(val.as_ref().to_string());
                     }
                 }
+                "--start" => {
+                    if let Some(val) = iter.next() {
+                        config.start = Some(val.as_ref().to_string());
+                    }
+                }
                 "--log-dir" => {
                     if let Some(val) = iter.next() {
                         config.log_dir = PathBuf::from(val.as_ref());
@@ -163,6 +171,8 @@ impl RunConfig {
                         config.screenshot_out = PathBuf::from(val);
                     } else if let Some(val) = other.strip_prefix("--inspect-view=") {
                         config.inspect_view = Some(val.to_string());
+                    } else if let Some(val) = other.strip_prefix("--start=") {
+                        config.start = Some(val.to_string());
                     } else if let Some(val) = other.strip_prefix("--log-dir=") {
                         config.log_dir = PathBuf::from(val);
                     } else if let Some(val) = other.strip_prefix("--fsr3=") {

@@ -8,6 +8,7 @@ pub mod reaction;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
+use crate::combat::state::ActionState;
 use crate::combat::{GameLayer, not_in_hitstop};
 use crate::player::lerp_angle;
 use crate::telemetry::SimSet;
@@ -71,6 +72,10 @@ impl Plugin for EnemyPlugin {
             enemy_movement_system
                 .in_set(SimSet::Movement)
                 .run_if(not_in_hitstop),
+        )
+        .add_systems(
+            FixedUpdate,
+            sync_corpse_collision_system.in_set(SimSet::Vitals),
         );
     }
 }
@@ -105,5 +110,19 @@ pub fn enemy_movement_system(
         transform.translation = position + Vec3::Y * body.vertical_offset;
         transform.rotation = Quat::from_rotation_y(body.facing_yaw);
         body.velocity = velocity;
+    }
+}
+
+/// Lets characters walk over corpses, and makes revived enemies solid again.
+pub fn sync_corpse_collision_system(
+    mut commands: Commands,
+    enemies: Query<(Entity, &ActionState, Has<ColliderDisabled>), With<EnemyBody>>,
+) {
+    for (entity, state, disabled) in &enemies {
+        if state.is_dead() && !disabled {
+            commands.entity(entity).insert(ColliderDisabled);
+        } else if !state.is_dead() && disabled {
+            commands.entity(entity).remove::<ColliderDisabled>();
+        }
     }
 }

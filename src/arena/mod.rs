@@ -17,6 +17,7 @@ use bevy::prelude::*;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use tracing::info;
 
+pub use crate::arena::architecture::build_beveled_stone_block_mesh;
 pub use crate::arena::batching::{SECTOR_QUADRANT_NAMES, SpatialSectorBatcher, StaticMeshBatcher};
 pub use crate::arena::foliage::{
     FoliageWindExtension, FoliageWindMaterial, FoliageWindUniform, SanctuaryFoliageBatch,
@@ -64,6 +65,12 @@ pub const PILLAR_HEIGHT: f32 = 7.5;
 /// Number of perimeter parapet segments approximating the circular wall.
 pub(crate) const PARAPET_SEGMENTS: usize = 24;
 
+/// Parapet segment replaced by the south entrance.
+pub(crate) const SOUTH_GATE_SEGMENT: usize = 0;
+
+/// Parapet segment replaced by the north exit under the apse.
+pub(crate) const NORTH_GATE_SEGMENT: usize = PARAPET_SEGMENTS / 2;
+
 /// Number of flickering perimeter iron braziers.
 pub(crate) const BRAZIER_COUNT: usize = 6;
 
@@ -86,7 +93,7 @@ pub struct BrazierFlame {
     pub speed_mult: f32,
 }
 
-/// Marker for the shimmering south ash-fog gate.
+/// Marker for the shimmering ash-fog veils filling the arena gates.
 #[derive(Component)]
 pub struct FogGateMesh;
 
@@ -219,7 +226,8 @@ pub fn brazier_positions() -> Vec<Vec3> {
         .collect()
 }
 
-/// Spawns static Avian3D colliders for the flat floor (`y = 0`), 24-segment perimeter parapet,
+/// Spawns static Avian3D colliders for the flat floor (`y = 0`), 24-segment perimeter parapet
+/// (minus the two gate openings),
 /// and 8 outer Gothic pillars on `GameLayer::World`.
 fn spawn_arena_colliders(mut commands: Commands) {
     let world_layers = CollisionLayers::new(
@@ -243,6 +251,10 @@ fn spawn_arena_colliders(mut commands: Commands) {
     let seg_angle = TAU / PARAPET_SEGMENTS as f32;
     let seg_width = 2.0 * ARENA_RADIUS * (seg_angle * 0.5).tan() + 0.6;
     for i in 0..PARAPET_SEGMENTS {
+        // The level's gates close these two openings.
+        if i == SOUTH_GATE_SEGMENT || i == NORTH_GATE_SEGMENT {
+            continue;
+        }
         let theta = i as f32 * seg_angle;
         let pos = Vec3::new(
             theta.sin() * (ARENA_RADIUS + 0.55),

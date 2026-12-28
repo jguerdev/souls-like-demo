@@ -27,9 +27,10 @@ use crate::combat::state::{
 };
 use crate::combat::{CameraBasis, GameLayer, LockOnTarget};
 use crate::input::PlayerInputState;
-use crate::player::{PLAYER_SPAWN_POS, Player, lerp_angle};
+use crate::player::{Player, lerp_angle};
 use crate::telemetry::RunConfig;
 use crate::world::ground::GroundState;
+use crate::world::respawn::{RespawnPoint, WorldResetMessage};
 
 /// Maximum range (meters) to acquire a Lock-On target.
 pub const LOCK_ON_ACQUIRE_RANGE: f32 = 24.0;
@@ -136,6 +137,7 @@ impl Plugin for CameraPlugin {
             .add_systems(
                 Update,
                 (
+                    reset_camera_on_world_reset,
                     apply_camera_combat_trauma,
                     update_lock_on_target,
                     update_camera_rig,
@@ -149,9 +151,13 @@ impl Plugin for CameraPlugin {
 /// tonemapping (preserving rich amber fire hues), subtle S-curve ColorGrading with true black
 /// shadows (`lift = 0.0`), TAA + CAS sharpening, SSAO, ContactShadows, Temporal shadow filtering,
 /// restrained Bloom, Mie-scattering VolumetricFog, and deep dusk-slate DistanceFog.
-fn spawn_main_camera(mut commands: Commands) {
-    let rig = CameraRig::default();
-    let pivot = PLAYER_SPAWN_POS + Vec3::new(0.0, rig.pivot_height - 0.94, 0.0);
+fn spawn_main_camera(mut commands: Commands, respawn: Res<RespawnPoint>) {
+    let rig = CameraRig {
+        yaw: respawn.yaw,
+        floor_y: respawn.feet.y,
+        ..default()
+    };
+    let pivot = respawn.feet + Vec3::Y * rig.pivot_height;
     let cam_pos = pivot + compute_orbit_offset(rig.yaw, rig.pitch, rig.desired_distance);
 
     let dusk_grading = ColorGrading {
@@ -232,6 +238,22 @@ fn spawn_main_camera(mut commands: Commands) {
         target: "ashbound::camera",
         "Spawned MainCamera with optimized late-dusk Deferred filmic stack (HDR, AgX, ColorGrading, SSAO, TAA+CAS, DistanceFog)"
     );
+}
+
+/// Drops the lock and swings the camera behind the player after a respawn or rematch.
+fn reset_camera_on_world_reset(
+    mut resets: MessageReader<WorldResetMessage>,
+    mut cam_q: Query<&mut CameraRig>,
+) {
+    let (Some(reset), Ok(mut rig)) = (resets.read().last(), cam_q.single_mut()) else {
+        return;
+    };
+    *rig = CameraRig {
+        yaw: reset.yaw,
+        floor_y: reset.feet.y,
+        desired_distance: rig.desired_distance,
+        ..default()
+    };
 }
 
 /// Acquires or releases the nearest [`LockOnTarget`] within [`LOCK_ON_ACQUIRE_RANGE`],

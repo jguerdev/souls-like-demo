@@ -19,10 +19,9 @@ use crate::arena::batching::{SpatialSectorBatcher, StaticMeshBatcher};
 use crate::arena::foliage::{SanctuaryFoliageBatch, populate_sanctuary_foliage_and_banners};
 use crate::arena::vista::populate_distant_vista_batch;
 use crate::arena::{
-    ARENA_RADIUS, ArenaMaterials, BRAZIER_COUNT, BrazierFlame, BrazierLight, FogGateMesh,
-    PARAPET_SEGMENTS, PILLAR_HEIGHT, PILLAR_RADIUS, SunbeamShaft, brazier_positions,
-    build_flame_ribbon_cluster_mesh, build_soft_card_mesh, build_sunbeam_shaft_mesh,
-    pillar_positions,
+    ARENA_RADIUS, ArenaMaterials, BRAZIER_COUNT, BrazierFlame, BrazierLight, NORTH_GATE_SEGMENT,
+    PARAPET_SEGMENTS, PILLAR_HEIGHT, PILLAR_RADIUS, SOUTH_GATE_SEGMENT, SunbeamShaft,
+    brazier_positions, build_flame_ribbon_cluster_mesh, build_sunbeam_shaft_mesh, pillar_positions,
 };
 
 /// Spawns the Dark Souls 3 Gothic sanctuary with static same-material geometry merged into
@@ -89,7 +88,11 @@ pub(crate) fn spawn_arena_visuals(
 
     for i in 0..PARAPET_SEGMENTS {
         let theta = i as f32 * seg_angle;
-        let is_south_gate = i == 0;
+        if i == NORTH_GATE_SEGMENT {
+            // The apse's central lancet arch frames the exit.
+            continue;
+        }
+        let is_south_gate = i == SOUTH_GATE_SEGMENT;
         if is_south_gate {
             let portal_pier = build_fluted_gothic_pillar_mesh(0.72, 5.2);
             let portal_plinth = build_beveled_stone_block_mesh(
@@ -121,15 +124,6 @@ pub(crate) fn spawn_arena_visuals(
                     Transform::from_xyz(x, soffit_y - 0.52, ARENA_RADIUS + 0.05),
                 );
             }
-            let curtain = meshes.add(build_soft_card_mesh(2.45, 4.15));
-            commands.spawn((
-                Name::new("AshFogGate"),
-                FogGateMesh,
-                NotShadowCaster,
-                Mesh3d(curtain),
-                MeshMaterial3d(arena_mats.fog_gate.clone()),
-                Transform::from_xyz(0.0, 4.15, ARENA_RADIUS - 0.05),
-            ));
             continue;
         }
 

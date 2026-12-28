@@ -6,8 +6,9 @@ use crate::combat::{CameraBasis, GameLayer, LockOnTarget, not_in_hitstop};
 use crate::input::PlayerInputState;
 use crate::telemetry::SimSet;
 use crate::world::ground::{CharacterMover, GroundState, MoverBody};
+use crate::world::respawn::RespawnPoint;
 
-/// Spawn origin for the player at the southern sanctuary approach.
+/// Where the player stands when the duel starts inside the sanctuary (capsule center).
 pub const PLAYER_SPAWN_POS: Vec3 = Vec3::new(0.0, 0.94, 12.0);
 
 /// Marker component for the player entity.
@@ -95,8 +96,14 @@ impl Plugin for PlayerPhysicsPlugin {
 }
 
 /// Spawns the player entity with a kinematic Avian3D capsule on `GameLayer::PlayerBody`.
-fn spawn_player_entity(mut commands: Commands) {
-    let loco = PlayerLocomotion::default();
+fn spawn_player_entity(mut commands: Commands, respawn: Res<RespawnPoint>) {
+    let loco = PlayerLocomotion {
+        facing_yaw: respawn.yaw,
+        ..default()
+    };
+    let spawn = respawn.feet + Vec3::Y * loco.center_y;
+    let mut ground = GroundState::default();
+    ground.place_at(respawn.feet.y);
     let body_layers = CollisionLayers::new(
         GameLayer::PlayerBody,
         [GameLayer::World, GameLayer::EnemyBody],
@@ -109,12 +116,13 @@ fn spawn_player_entity(mut commands: Commands) {
         RigidBody::Kinematic,
         Collider::capsule(loco.capsule_radius, loco.capsule_length),
         body_layers,
-        Transform::from_translation(PLAYER_SPAWN_POS),
+        ground,
+        Transform::from_translation(spawn).with_rotation(Quat::from_rotation_y(respawn.yaw)),
     ));
 
     info!(
         target: "ashbound::startup",
-        spawn = ?PLAYER_SPAWN_POS,
+        spawn = ?spawn,
         "Spawned Player kinematic capsule controller"
     );
 }

@@ -13,8 +13,8 @@ use bevy::shader::ShaderRef;
 use tracing::info;
 
 use crate::arena::{ARENA_RADIUS, build_soft_card_mesh};
-use crate::boss::RematchRequestMessage;
 use crate::vfx::pool::EntityRingPool;
+use crate::world::respawn::WorldResetMessage;
 
 /// Maximum pre-allocated battle decals in the pooled ring buffer (Ultra = 48, High = 36, Medium = 24, Low = 0).
 pub const BATTLE_DECAL_POOL_CAPACITY: usize = 48;
@@ -269,15 +269,15 @@ pub(crate) fn emit_pooled_decal<F: QueryFilter>(
 }
 
 /// Smoothly cools ember scorch veins, fades expiring battle decals, enforces live budget caps,
-/// and clears all decals cleanly when a rematch begins.
+/// and clears all decals cleanly when the world resets.
 pub(crate) fn update_battle_decals(
     time: Res<Time>,
     budget: Res<BattleDecalBudget>,
-    mut rematch_reader: MessageReader<RematchRequestMessage>,
+    mut reset_reader: MessageReader<WorldResetMessage>,
     mut decal_mats: ResMut<Assets<BattleDecalMaterial>>,
     mut q: Query<(&mut BattleDecal, &mut Visibility)>,
 ) {
-    let reset = rematch_reader.read().next().is_some();
+    let reset = reset_reader.read().next().is_some();
     if reset {
         for (mut d, mut vis) in &mut q {
             d.active = false;

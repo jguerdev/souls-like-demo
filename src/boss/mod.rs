@@ -3,7 +3,7 @@
 //! - [`ai`]: pure move selection, combo routes, and per-move motion curves
 //! - `brain`: the 60 Hz decision loop
 //! - `phases` / `cutscene`: HP-threshold phase changes and the Phase 3 transformation
-//! - `reset`: instant rematch
+//! - `reset`: returning to the altar after a respawn or rematch
 
 pub mod ai;
 mod brain;
@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use tracing::info;
 
 use crate::boss::brain::{boss_ai_and_state_system, boss_leap_offset_system};
-use crate::boss::reset::{check_rematch_input_system, handle_rematch_reset_system};
+use crate::boss::reset::reset_boss_system;
 use crate::combat::combatant::{CombatTraits, Combatant, CombatantKind};
 use crate::combat::hitbox::{ActiveSwingTracker, HurtboxOf};
 use crate::combat::state::{
@@ -33,6 +33,7 @@ use crate::combat::vitals::{Health, Poise};
 use crate::combat::{GameLayer, LockOnTarget, not_in_hitstop};
 use crate::enemy::{EnemyBody, enemy_movement_system};
 use crate::telemetry::SimSet;
+use crate::world::WorldResetSet;
 
 /// Spawn position for *Vaelor, the Ashbound Warden* at the northern sanctuary altar.
 pub const BOSS_SPAWN_POS: Vec3 = Vec3::new(0.0, 1.38, -7.0);
@@ -52,7 +53,7 @@ pub struct BossPhaseTransitionMessage {
     pub position: Vec3,
 }
 
-/// Emitted whenever the player triggers an instant rematch reset (or by tests).
+/// Requests an instant rematch: revives Vaelor and restarts the duel inside the sanctuary.
 #[derive(Message, Debug, Clone, Default)]
 pub struct RematchRequestMessage;
 
@@ -104,7 +105,7 @@ impl BossVaelor {
 }
 
 /// Headless-safe plugin spawning *Vaelor, the Ashbound Warden* and running his deterministic
-/// 60 Hz AI, phase changes, and zero-friction Rematch reset.
+/// 60 Hz AI, phase changes, and reset.
 pub struct BossPlugin;
 
 impl Plugin for BossPlugin {
@@ -114,10 +115,9 @@ impl Plugin for BossPlugin {
             .add_systems(Startup, spawn_vaelor_entity)
             .add_systems(
                 FixedUpdate,
-                (check_rematch_input_system, handle_rematch_reset_system)
-                    .chain()
+                reset_boss_system
                     .in_set(SimSet::TickAdvance)
-                    .after(crate::telemetry::advance_fixed_tick),
+                    .after(WorldResetSet),
             )
             .add_systems(
                 FixedUpdate,
