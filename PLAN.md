@@ -269,7 +269,8 @@ Both devices work simultaneously with zero menu toggling; HUD prompts dynamicall
 | **Parry** | `F` or `Tab` | `LT` / `L2` | Timed deflect (`0.07s..0.28s`) |
 | **Toggle Lock-On** | `Q` or `Middle Mouse` | `R3` (Right Stick Press) | Acquires boss within `24m`; recenters camera otherwise |
 | **Use Healing Flask** | `R` or `E` | `X` / `Square` | Consumes 1 charge (`5` max) |
-| **Rematch (on Victory/Death)**| `Enter` or `Space` | `A` / `Cross` or `Start` | Instant arena & vitals reset |
+| **Rise Again (on Death)**| `Enter` or `Space` | `A` / `Cross` or `Start` | Return to the last checkpoint |
+| **Rematch (after Victory)**| `Enter` | `A` / `Cross` or `Start` | Restart the duel, from inside the arena |
 | **Toggle Debug & Gizmos** | `F3` (Overlay+Hitboxes), `F4` (Log Feed) | `Select`/`Share` (`F3`) | Live telemetry & wireframe collision shapes |
 
 ---
