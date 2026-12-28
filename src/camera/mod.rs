@@ -228,8 +228,8 @@ fn spawn_main_camera(mut commands: Commands, respawn: Res<RespawnPoint>) {
             },
             DistanceFog {
                 color: Color::srgb(0.105, 0.112, 0.155),
-                directional_light_color: Color::srgba(1.0, 0.72, 0.42, 0.56),
-                directional_light_exponent: 16.0,
+                directional_light_color: Color::srgba(1.0, 0.72, 0.42, 0.14),
+                directional_light_exponent: 24.0,
                 falloff: FogFalloff::ExponentialSquared { density: 0.0072 },
             },
         ),

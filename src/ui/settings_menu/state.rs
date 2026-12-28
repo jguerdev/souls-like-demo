@@ -1,3 +1,4 @@
+use crate::arena::BRAZIER_COUNT;
 use bevy::pbr::{ParallaxMappingMethod, ScreenSpaceReflections};
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PresentMode, WindowMode};
@@ -267,12 +268,12 @@ impl GraphicsQuality {
         }
     }
 
-    /// Number of brazier point lights allowed to cast dynamic cubemap shadow maps
-    /// (`0` on Low/Medium/High, `2` at 512px on Ultra).
+    /// Number of brazier point lights casting cubemap shadow maps. Unshadowed braziers shine
+    /// through pillars and walls, so High and Ultra shadow all of them.
     pub fn max_shadowed_braziers(self) -> usize {
         match self {
-            Self::Low | Self::Medium | Self::High => 0,
-            Self::Ultra => 2,
+            Self::Low | Self::Medium => 0,
+            Self::High | Self::Ultra => BRAZIER_COUNT,
         }
     }
 

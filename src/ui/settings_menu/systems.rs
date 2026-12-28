@@ -824,18 +824,8 @@ pub(super) fn apply_graphics_quality_preset(
         }
 
         let max_brazier_shadows = quality.max_shadowed_braziers();
-        let mut enabled_braziers = 0_usize;
         for (idx, mut light) in targets.brazier_lights.iter_mut().enumerate() {
-            // Spread shadowed braziers across opposite sides of the sanctuary when capped at 2.
-            let want_shadow = if max_brazier_shadows == 2 {
-                idx % 3 == 0 && enabled_braziers < max_brazier_shadows
-            } else {
-                enabled_braziers < max_brazier_shadows
-            };
-            if want_shadow {
-                enabled_braziers += 1;
-            }
-            light.shadow_maps_enabled = want_shadow;
+            light.shadow_maps_enabled = idx < max_brazier_shadows;
         }
         let sword_light_vis = if quality.boss_sword_light_enabled() {
             Visibility::Inherited

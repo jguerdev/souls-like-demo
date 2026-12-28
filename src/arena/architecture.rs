@@ -676,12 +676,13 @@ pub fn build_sanctuary_floor_disc_mesh(radius: f32, height: f32, segments: usize
     let bot_y = -height * 0.5;
 
     // Top face: concentric subdivided rings from center to rim with exact uniform planar UVs
-    // and uniform world-space tangent (+X) / bitangent (+Z, w = -1.0 for normal +Y).
+    // and uniform world-space tangent (+X) / bitangent (+Z).
+    // glTF normal maps point green toward decreasing V, so `w = +1`.
     let center_idx = 0_u32;
     positions.push([0.0, top_y, 0.0]);
     normals.push([0.0, 1.0, 0.0]);
     uvs.push([0.0, 0.0]);
-    tangents.push([1.0, 0.0, 0.0, -1.0]);
+    tangents.push([1.0, 0.0, 0.0, 1.0]);
 
     for r in 1..=rings {
         let rad = radius * (r as f32 / rings as f32);
@@ -692,7 +693,7 @@ pub fn build_sanctuary_floor_disc_mesh(radius: f32, height: f32, segments: usize
             positions.push([x, top_y, z]);
             normals.push([0.0, 1.0, 0.0]);
             uvs.push([x / tile_meters, z / tile_meters]);
-            tangents.push([1.0, 0.0, 0.0, -1.0]);
+            tangents.push([1.0, 0.0, 0.0, 1.0]);
         }
     }
 

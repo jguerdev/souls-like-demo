@@ -439,46 +439,42 @@ pub fn check_optional_glbs(asset_server: Res<AssetServer>, mut models: ResMut<Op
 /// and woven cloth maintain rich physical contrast and silhouette readability under dusk lighting.
 pub fn polish_named_standard_material(name: &str, mat: &mut StandardMaterial) -> bool {
     match name {
-        // Paladin burnished silver-steel plate: calibrated against embedded MR map (~0.51 rough, ~0.84 met)
-        // for crisp natural sky/sun reflections without harsh mirror/plastic glare or chalky washout.
+        // `perceptual_roughness` multiplies the embedded roughness map (~0.5 on plate), so values
+        // well below 1.0 turn metal into chrome. Bare metal gets no clearcoat.
         "PaladinArmorPlate" => {
             mat.base_color = Color::srgb(0.96, 0.98, 1.0);
             mat.metallic = 1.0;
-            mat.perceptual_roughness = 0.46;
+            mat.perceptual_roughness = 0.85;
             mat.reflectance = 0.58;
-            mat.clearcoat = 0.24;
-            mat.clearcoat_perceptual_roughness = 0.22;
+            mat.clearcoat = 0.0;
             true
         }
         "PaladinArmorGold" | "PaladinWeaponGold" | "PaladinShieldGold" => {
             mat.base_color = Color::srgb(0.98, 0.95, 0.88);
             mat.metallic = 1.0;
-            mat.perceptual_roughness = 0.44;
+            mat.perceptual_roughness = 0.85;
             mat.reflectance = 0.60;
-            mat.clearcoat = 0.22;
-            mat.clearcoat_perceptual_roughness = 0.20;
+            mat.clearcoat = 0.0;
             true
         }
         "PaladinWeaponSteel" => {
             mat.base_color = Color::srgb(0.98, 0.99, 1.0);
             mat.metallic = 1.0;
-            mat.perceptual_roughness = 0.56;
+            mat.perceptual_roughness = 1.0;
             mat.reflectance = 0.60;
-            mat.clearcoat = 0.22;
-            mat.clearcoat_perceptual_roughness = 0.20;
+            mat.clearcoat = 0.0;
             true
         }
         "PaladinShieldPlate" => {
             mat.base_color = Color::srgb(0.96, 0.98, 1.0);
             mat.metallic = 1.0;
-            mat.perceptual_roughness = 0.46;
+            mat.perceptual_roughness = 0.85;
             mat.reflectance = 0.58;
-            mat.clearcoat = 0.24;
-            mat.clearcoat_perceptual_roughness = 0.22;
+            mat.clearcoat = 0.0;
             true
         }
         "PaladinChainmail" => {
-            mat.base_color = Color::linear_rgb(1.18, 1.22, 1.28);
+            mat.base_color = Color::WHITE;
             mat.metallic = 1.0;
             mat.perceptual_roughness = 0.66;
             mat.reflectance = 0.52;
@@ -516,35 +512,30 @@ pub fn polish_named_standard_material(name: &str, mat: &mut StandardMaterial) ->
             mat.clearcoat = 0.0;
             true
         }
-        // Vaelor dark forged gothic iron: lift dark linear base texture (~0.04) into rich dark
-        // gunmetal iron F0 (~0.08..0.12) with satin hammered sheen (~0.275 effective roughness) so
-        // his armor stays unmistakably dark iron while showing crisp specular edge separation and
-        // legible hammered relief even when backlit by the dusk sun.
+        // The embedded iron albedo is ~0.04 linear, far below real iron, so the base colour is
+        // lifted above 1.0 to keep Vaelor readable rather than a black silhouette.
         "VaelorArmorIron" => {
             mat.base_color = Color::linear_rgb(1.85, 1.95, 2.20);
             mat.metallic = 0.96;
-            mat.perceptual_roughness = 0.42;
+            mat.perceptual_roughness = 0.75;
             mat.reflectance = 0.62;
-            mat.clearcoat = 0.28;
-            mat.clearcoat_perceptual_roughness = 0.24;
+            mat.clearcoat = 0.0;
             true
         }
         "VaelorArmorTrim" | "VaelorWeaponTrim" => {
             mat.base_color = Color::linear_rgb(2.55, 2.48, 2.60);
             mat.metallic = 0.98;
-            mat.perceptual_roughness = 0.36;
+            mat.perceptual_roughness = 0.68;
             mat.reflectance = 0.64;
-            mat.clearcoat = 0.26;
-            mat.clearcoat_perceptual_roughness = 0.20;
+            mat.clearcoat = 0.0;
             true
         }
         "VaelorWeaponIron" => {
             mat.base_color = Color::linear_rgb(2.25, 2.35, 2.62);
             mat.metallic = 0.98;
-            mat.perceptual_roughness = 0.34;
+            mat.perceptual_roughness = 0.68;
             mat.reflectance = 0.64;
-            mat.clearcoat = 0.26;
-            mat.clearcoat_perceptual_roughness = 0.20;
+            mat.clearcoat = 0.0;
             true
         }
         "VaelorChainmail" => {

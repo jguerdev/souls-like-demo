@@ -42,13 +42,13 @@ impl SanctuaryStoneUniform {
     }
 
     /// Tuned defaults for the 44 m damp cobblestone sanctuary floor: macro anti-tiling,
-    /// height-blended rain puddles with animated ripples (`roughness ~0.05`), crevice moss & ash
+    /// height-blended rain puddles with animated ripples (`roughness ~0.22`), crevice moss & ash
     /// drift, analytic pillar/parapet/brazier contact AO skirts, and close-range micro-normals.
     pub fn floor_default() -> Self {
         Self {
             flags_and_macro: Vec4::new(0.46, 1.0, 0.0, 1.0),
             grime_tint: Vec4::new(0.055, 0.085, 0.042, 0.42),
-            puddle_params: Vec4::new(0.56, 0.085, 0.34, ARENA_RADIUS),
+            puddle_params: Vec4::new(0.60, 0.22, 0.34, ARENA_RADIUS),
             detail_and_ripples: Vec4::new(0.85, 0.65, 0.88, PILLAR_RING_RADIUS),
             brazier_xz: Self::packed_brazier_positions(),
         }
