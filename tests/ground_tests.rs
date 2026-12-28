@@ -1,4 +1,4 @@
-use ashbound::boss::BossVaelor;
+use ashbound::boss::{BossVaelor, RematchRequestMessage};
 use ashbound::build_headless_test_app;
 use ashbound::camera::follow_floor;
 use ashbound::combat::GameLayer;
@@ -6,7 +6,7 @@ use ashbound::combat::state::{ActionState, AttackId};
 use ashbound::combat::vitals::Health;
 use ashbound::enemy::EnemyBody;
 use ashbound::input::PlayerInputState;
-use ashbound::player::Player;
+use ashbound::player::{PLAYER_SPAWN_POS, Player};
 use ashbound::telemetry::RunConfig;
 use ashbound::world::ground::{GroundState, KILL_FLOOR_Y, STEP_HEIGHT};
 use avian3d::prelude::*;
@@ -171,6 +171,13 @@ fn falling_out_of_the_world_kills() {
     assert!(app.world().get::<ActionState>(player).unwrap().is_dead());
     assert_eq!(app.world().get::<Health>(player).unwrap().current, 0.0);
     assert!(ground(&app, player).floor_y > KILL_FLOOR_Y - 2.0);
+
+    app.world_mut()
+        .resource_mut::<Messages<RematchRequestMessage>>()
+        .write(RematchRequestMessage);
+    walk(&mut app, Vec2::ZERO, 3);
+    assert_eq!(ground(&app, player), GroundState::default());
+    assert!((pos(&app, player) - PLAYER_SPAWN_POS).length() < 1e-3);
 }
 
 #[test]

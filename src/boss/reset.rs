@@ -15,6 +15,7 @@ use crate::enemy::EnemyBody;
 use crate::input::PlayerInputState;
 use crate::player::{PLAYER_SPAWN_POS, Player, PlayerLocomotion};
 use crate::telemetry::{CombatFlightRecorder, FixedTickCounter};
+use crate::world::ground::GroundState;
 
 /// Emits [`RematchRequestMessage`] when the player presses rematch while either combatant is dead.
 pub(super) fn check_rematch_input_system(
@@ -46,6 +47,7 @@ pub(super) type PlayerResetQuery<'w, 's> = Query<
         &'static mut ActiveSwingTracker,
         &'static mut NearMissTracker,
         &'static mut HitReaction,
+        &'static mut GroundState,
     ),
     With<Player>,
 >;
@@ -63,6 +65,7 @@ pub(super) type BossResetQuery<'w, 's> = Query<
         &'static mut DamageMultiplier,
         &'static mut ActiveSwingTracker,
         &'static mut HitReaction,
+        &'static mut GroundState,
     ),
     (With<BossVaelor>, Without<Player>),
 >;
@@ -106,6 +109,7 @@ pub(super) fn handle_rematch_reset_system(
         mut swing,
         mut near_miss,
         mut hit_react,
+        mut ground,
     )) = player_q.single_mut()
     {
         tf.translation = PLAYER_SPAWN_POS;
@@ -120,6 +124,7 @@ pub(super) fn handle_rematch_reset_system(
         swing.reset();
         *near_miss = NearMissTracker::default();
         hit_react.reset();
+        ground.place_at(0.0);
     }
 
     if let Ok((
@@ -132,6 +137,7 @@ pub(super) fn handle_rematch_reset_system(
         mut mult,
         mut swing,
         mut hit_react,
+        mut ground,
     )) = boss_q.single_mut()
     {
         boss.reset();
@@ -145,6 +151,7 @@ pub(super) fn handle_rematch_reset_system(
         mult.0 = 1.0;
         swing.reset();
         hit_react.reset();
+        ground.place_at(0.0);
     }
 
     info!(
