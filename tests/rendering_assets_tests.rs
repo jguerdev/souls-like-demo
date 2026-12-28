@@ -219,9 +219,10 @@ fn character_pbr_polish_enforces_metal_vs_cloth_material_contrast() {
         &mut vaelor_cloak
     ));
 
-    assert!(plate.metallic >= 0.85 && plate.clearcoat > 0.2);
+    assert!(plate.metallic >= 0.85 && plate.clearcoat == 0.0);
+    assert!(plate.perceptual_roughness >= 0.75);
     assert!(cloth.metallic == 0.0 && cloth.perceptual_roughness >= 0.88);
-    assert!(vaelor_iron.metallic >= 0.85 && vaelor_iron.clearcoat > 0.25);
+    assert!(vaelor_iron.metallic >= 0.85 && vaelor_iron.clearcoat == 0.0);
     assert!(vaelor_cloak.metallic == 0.0 && vaelor_cloak.perceptual_roughness >= 0.90);
 }
 
