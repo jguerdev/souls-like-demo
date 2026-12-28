@@ -26,6 +26,9 @@ const RAMP_THICKNESS: f32 = 0.8;
 pub struct LevelDef {
     /// Checkpoint id where a new session begins.
     pub start: String,
+    /// Optional `.glb` under `assets/` drawn instead of the graybox. Collision still comes from
+    /// `blocks` and `ramps`.
+    pub scene: Option<String>,
     pub blocks: Vec<BlockDef>,
     pub ramps: Vec<RampDef>,
     pub gates: Vec<GateDef>,
