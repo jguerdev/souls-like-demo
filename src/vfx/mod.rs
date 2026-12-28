@@ -3,6 +3,7 @@ pub mod decals;
 pub mod pool;
 
 use std::f32::consts::{FRAC_PI_2, TAU};
+use std::time::Instant;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -314,6 +315,7 @@ fn setup_vfx_assets(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut soft_mats: ResMut<Assets<SoftParticleMaterial>>,
 ) {
+    let started = Instant::now();
     let noise_tex = arena_mats
         .as_deref()
         .map(|m| m.noise_atlas.clone())
@@ -409,7 +411,11 @@ fn setup_vfx_assets(
         blood_mist_mat,
     });
 
-    info!(target: "ashbound::startup", "Initialized custom-shader combat VFX & mist asset pool");
+    info!(
+        target: "ashbound::startup",
+        elapsed_ms = format_args!("{:.2}", started.elapsed().as_secs_f64() * 1000.0),
+        "Initialized custom-shader combat VFX & mist asset pool"
+    );
 }
 
 /// Activates a pooled tilted alpha-eroded slash ribbon VFX on the exact frame a blade releases.

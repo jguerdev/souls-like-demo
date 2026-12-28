@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::{Gltf, GltfMaterialName};
@@ -852,6 +852,7 @@ pub fn finalize_spawned_gltf_rigs(
     children_q: Query<&Children>,
     node_q: Query<GltfNodeInspectQuery>,
 ) {
+    let started = Instant::now();
     let models = &assets.models;
     let gltfs = &assets.gltfs;
     let materials = &mut assets.materials;
@@ -1160,6 +1161,7 @@ pub fn finalize_spawned_gltf_rigs(
 
         info!(
             target: "ashbound::assets",
+            elapsed_ms = format_args!("{:.2}", started.elapsed().as_secs_f64() * 1000.0),
             role = if pending.is_phase3_boss {
                 "VaelorPhase3"
             } else if pending.is_boss {

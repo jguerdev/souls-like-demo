@@ -22,6 +22,7 @@ use crate::boss::RematchRequestMessage;
 mod gpu {
     use std::collections::HashSet;
     use std::sync::{Arc, Mutex};
+    use std::time::Instant;
 
     use bevy::camera::{
         Camera3d, CameraMainTextureUsages, Hdr, MainPassResolutionOverride, Projection,
@@ -308,6 +309,7 @@ mod gpu {
                 if existing_ctx.is_some() {
                     commands.entity(entity).remove::<Fsr3RenderContext>();
                 }
+                let create_started = Instant::now();
                 match fsr3_wgpu::Fsr3UpscalerContext::new(
                     render_device.wgpu_device(),
                     render_resolution.to_array(),
@@ -318,6 +320,7 @@ mod gpu {
                         let version = ctx.provider_version().to_string();
                         info!(
                             target: "ashbound::camera",
+                            elapsed_ms = format_args!("{:.2}", create_started.elapsed().as_secs_f64() * 1000.0),
                             quality = quality.display_name(),
                             render_w = render_resolution.x,
                             render_h = render_resolution.y,
