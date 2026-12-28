@@ -511,6 +511,134 @@ fn keybindings_rebind_conflict_swap_and_reset_to_defaults() {
     );
 }
 
+/// Verifies default secondary bindings are cached, Rematch shares Space with DodgeRoll, and
+/// serialization persists only primary bindings while restoring the cache on load.
+#[test]
+fn keybindings_default_secondaries_are_cached_and_persisted() {
+    use ashbound::input::{BindableAction, InputBinding, KeyBindings};
+
+    let kb = KeyBindings::default();
+    let secondaries = [
+        (
+            BindableAction::Sprint,
+            InputBinding::Key(KeyCode::ShiftRight),
+        ),
+        (BindableAction::Parry, InputBinding::Key(KeyCode::Tab)),
+        (BindableAction::Heal, InputBinding::Key(KeyCode::KeyE)),
+        (
+            BindableAction::LockOn,
+            InputBinding::Mouse(MouseButton::Middle),
+        ),
+        (BindableAction::Rematch, InputBinding::Key(KeyCode::Space)),
+    ];
+
+    for (action, secondary) in secondaries {
+        assert_eq!(action.default_secondary(), Some(secondary));
+        let mut keys = ButtonInput::<KeyCode>::default();
+        let mut mouse = ButtonInput::<MouseButton>::default();
+        match secondary {
+            InputBinding::Key(code) => keys.press(code),
+            InputBinding::Mouse(button) => mouse.press(button),
+        }
+        assert!(
+            kb.pressed(action, &keys, &mouse),
+            "{action:?} default secondary should be active"
+        );
+        assert!(
+            kb.just_pressed(action, &keys, &mouse),
+            "{action:?} default secondary should trigger just_pressed"
+        );
+    }
+
+    assert_eq!(kb.rematch_prompt(), "[Enter] or [Space]");
+    let mut keys = ButtonInput::<KeyCode>::default();
+    let mouse = ButtonInput::<MouseButton>::default();
+    keys.press(KeyCode::Space);
+    assert!(kb.just_pressed(BindableAction::DodgeRoll, &keys, &mouse));
+    assert!(kb.just_pressed(BindableAction::Rematch, &keys, &mouse));
+
+    let encoded = ron::ser::to_string(&kb).expect("keybinds must serialize");
+    assert!(
+        !encoded.to_lowercase().contains("secondary"),
+        "serialized keybinds must not include cache fields: {encoded}"
+    );
+    let decoded: KeyBindings = ron::from_str(&encoded).expect("keybinds must deserialize");
+    assert_eq!(decoded, kb);
+
+    let mut keys = ButtonInput::<KeyCode>::default();
+    let mouse = ButtonInput::<MouseButton>::default();
+    keys.press(KeyCode::Tab);
+    assert!(decoded.just_pressed(BindableAction::Parry, &keys, &mouse));
+}
+
+/// Verifies rebinds and conflict swaps invalidate cached secondaries and reset restores them.
+#[test]
+fn keybindings_conflict_swaps_disable_cached_secondaries_and_reset_restores() {
+    use ashbound::input::{BindableAction, InputBinding, KeyBindings};
+
+    let mut kb = KeyBindings::default();
+
+    let swapped = kb
+        .set(BindableAction::Heal, InputBinding::Key(KeyCode::Tab))
+        .expect("Tab should be bindable");
+    assert_eq!(swapped, None);
+
+    let mut keys = ButtonInput::<KeyCode>::default();
+    let mouse = ButtonInput::<MouseButton>::default();
+    keys.press(KeyCode::Tab);
+    assert!(kb.just_pressed(BindableAction::Heal, &keys, &mouse));
+    assert!(
+        !kb.just_pressed(BindableAction::Parry, &keys, &mouse),
+        "Parry's cached Tab secondary must be disabled once Heal takes Tab"
+    );
+
+    let mut keys = ButtonInput::<KeyCode>::default();
+    keys.press(KeyCode::KeyE);
+    assert!(
+        !kb.just_pressed(BindableAction::Heal, &keys, &mouse),
+        "rebinding Heal must disable its old E secondary"
+    );
+
+    let swapped = kb
+        .set(BindableAction::LockOn, InputBinding::Key(KeyCode::KeyF))
+        .expect("KeyF should swap with Parry");
+    assert_eq!(swapped, Some(BindableAction::Parry));
+    assert_eq!(
+        kb.get(BindableAction::LockOn),
+        InputBinding::Key(KeyCode::KeyF)
+    );
+    assert_eq!(
+        kb.get(BindableAction::Parry),
+        InputBinding::Key(KeyCode::KeyQ)
+    );
+
+    let mut mouse = ButtonInput::<MouseButton>::default();
+    mouse.press(MouseButton::Middle);
+    assert!(
+        !kb.pressed(
+            BindableAction::LockOn,
+            &ButtonInput::<KeyCode>::default(),
+            &mouse
+        ),
+        "LockOn's cached MiddleMouse secondary must be disabled after the conflict swap"
+    );
+    let mut keys = ButtonInput::<KeyCode>::default();
+    keys.press(KeyCode::Tab);
+    assert!(
+        !kb.pressed(BindableAction::Parry, &keys, &mouse),
+        "Parry's cached Tab secondary must remain disabled after the conflict swap"
+    );
+
+    kb.reset_to_defaults();
+    assert!(kb.is_default());
+    let mut keys = ButtonInput::<KeyCode>::default();
+    let mouse = ButtonInput::<MouseButton>::default();
+    keys.press(KeyCode::ShiftRight);
+    assert!(kb.pressed(BindableAction::Sprint, &keys, &mouse));
+    assert!(kb.just_pressed(BindableAction::Sprint, &keys, &mouse));
+    assert_eq!(kb.rematch_prompt(), "[Enter] or [Space]");
+}
+
 /// Verifies Settings menu keybind capture ignores the initiating click frame, binds keyboard and
 /// mouse inputs, cancels via `Escape` without leaving Keybindings, backs out to Hub on `Escape`,
 /// and closes Settings on `Escape` from the Hub.

@@ -181,6 +181,7 @@ pub enum KeybindError {
 #[derive(Resource, Debug, Clone, PartialEq, Eq)]
 pub struct KeyBindings {
     bindings: [InputBinding; BindableAction::COUNT],
+    active_secondaries: [Option<InputBinding>; BindableAction::COUNT],
 }
 
 impl Default for KeyBindings {
@@ -189,7 +190,12 @@ impl Default for KeyBindings {
         for action in BindableAction::ALL {
             bindings[action.index()] = action.default_binding();
         }
-        Self { bindings }
+        let mut keybinds = Self {
+            bindings,
+            active_secondaries: [None; BindableAction::COUNT],
+        };
+        keybinds.recompute_secondary_bindings();
+        keybinds
     }
 }
 
@@ -247,6 +253,7 @@ impl KeyBindings {
             );
         }
 
+        self.recompute_secondary_bindings();
         Ok(conflict)
     }
 
@@ -271,8 +278,14 @@ impl KeyBindings {
         self.get(action) == action.default_binding()
     }
 
-    /// Returns the active convenience secondary binding for `action`, if applicable.
-    fn active_secondary(&self, action: BindableAction) -> Option<InputBinding> {
+    /// Recomputes each action's cached effective secondary binding from the primary bindings.
+    fn recompute_secondary_bindings(&mut self) {
+        for action in BindableAction::ALL {
+            self.active_secondaries[action.index()] = self.compute_active_secondary(action);
+        }
+    }
+
+    fn compute_active_secondary(&self, action: BindableAction) -> Option<InputBinding> {
         if !self.is_action_default(action) {
             return None;
         }
@@ -283,6 +296,11 @@ impl KeyBindings {
                 && self.get(other) == sec
         });
         if taken_by_other { None } else { Some(sec) }
+    }
+
+    /// Returns the cached active convenience secondary binding for `action`, if applicable.
+    fn active_secondary(&self, action: BindableAction) -> Option<InputBinding> {
+        self.active_secondaries[action.index()]
     }
 
     /// Returns `true` while `action`'s primary (or uncontested default secondary) binding is held.
@@ -492,6 +510,7 @@ impl<'de> Deserialize<'de> for KeyBindings {
                 kb.bindings[action.index()] = binding;
             }
         }
+        kb.recompute_secondary_bindings();
         Ok(kb)
     }
 }
