@@ -10,7 +10,6 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use tracing::{debug, info};
 
-use crate::arena::ARENA_RADIUS;
 use crate::combat::combatant::{CombatTraits, Combatant, CombatantKind};
 use crate::combat::damage::{
     DamageAppliedMessage, DodgeEvadeMessage, HealAppliedMessage, ParrySuccessMessage,
@@ -249,13 +248,9 @@ pub fn compute_riposte_chest_point(boss_tf: &Transform) -> Vec3 {
     boss_tf.translation + boss_fwd * 0.45 + Vec3::Y * 0.25
 }
 
-/// Computes the horizontal chest-aligned stand position `RIPOSTE_STAND_DISTANCE` in front of Vaelor
-/// (clamped inside the circular sanctuary bounds).
-pub fn compute_riposte_align_target(
-    boss_tf: &Transform,
-    player_y: f32,
-    player_radius: f32,
-) -> (Vec3, Vec3) {
+/// Computes the horizontal chest-aligned stand position `RIPOSTE_STAND_DISTANCE` in front of the
+/// target. Movement toward it is collision-checked, so it may lie inside a wall.
+pub fn compute_riposte_align_target(boss_tf: &Transform, player_y: f32) -> (Vec3, Vec3) {
     let raw_fwd = boss_tf.forward().as_vec3();
     let boss_fwd = Vec3::new(raw_fwd.x, 0.0, raw_fwd.z).normalize_or_zero();
     let align_fwd = if boss_fwd.length_squared() > 1e-4 {
@@ -263,18 +258,11 @@ pub fn compute_riposte_align_target(
     } else {
         Vec3::Z
     };
-    let mut target = Vec3::new(
+    let target = Vec3::new(
         boss_tf.translation.x + align_fwd.x * RIPOSTE_STAND_DISTANCE,
         player_y,
         boss_tf.translation.z + align_fwd.z * RIPOSTE_STAND_DISTANCE,
     );
-    let max_r = ARENA_RADIUS - player_radius - 0.15;
-    let xz = Vec2::new(target.x, target.z);
-    if xz.length() > max_r {
-        let clamped = xz.normalize() * max_r;
-        target.x = clamped.x;
-        target.z = clamped.y;
-    }
     (target, align_fwd)
 }
 
@@ -916,11 +904,8 @@ fn player_state_machine_system(
                                 enemies_q.get_mut(target_entity)
                             {
                                 let prev_boss = b_state.label();
-                                let (target_pos, boss_fwd) = compute_riposte_align_target(
-                                    b_tf,
-                                    player_tf.translation.y,
-                                    loco.capsule_radius,
-                                );
+                                let (target_pos, boss_fwd) =
+                                    compute_riposte_align_target(b_tf, player_tf.translation.y);
                                 align_target = target_pos;
                                 // Face directly into Vaelor's chest (`-boss_fwd`)
                                 let face_dir = -boss_fwd;
