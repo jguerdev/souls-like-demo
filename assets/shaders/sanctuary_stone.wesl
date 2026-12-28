@@ -278,11 +278,11 @@ fn fragment(
             pbr_input.material.perceptual_roughness = mix(damp_rough, target_rough, puddle_mask);
 
             if puddle_mask > 0.05 {
-                pbr_input.material.reflectance = mix(pbr_input.material.reflectance, vec3<f32>(0.48), puddle_mask);
-                pbr_input.material.clearcoat = max(pbr_input.material.clearcoat, puddle_mask * 0.56);
+                pbr_input.material.reflectance = mix(pbr_input.material.reflectance, vec3<f32>(0.38), puddle_mask);
+                pbr_input.material.clearcoat = max(pbr_input.material.clearcoat, puddle_mask * 0.18);
                 pbr_input.material.clearcoat_perceptual_roughness = mix(
                     pbr_input.material.clearcoat_perceptual_roughness,
-                    0.075,
+                    0.2,
                     pbr_input.material.clearcoat,
                 );
 
