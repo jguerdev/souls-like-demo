@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use bevy::audio::{
     AddAudioSource, AudioSink, AudioSinkPlayback, ChannelCount, Decodable, PlaybackMode, Sample,
-    SampleRate, Source, Volume,
+    SampleRate, Source, SpatialScale, Volume,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -698,6 +698,7 @@ impl Plugin for CombatAudioPlugin {
                 (
                     poll_combat_sfx_setup,
                     play_combat_sfx_system,
+                    play_minion_sfx_system,
                     sync_cutscene_music_system,
                 )
                     .chain(),
@@ -908,6 +909,54 @@ struct CombatAudioReaders<'w, 's> {
     music_q: Query<'w, 's, Entity, With<CutsceneMusicPlayer>>,
 }
 
+/// Distance scale for positional sounds: full volume within about 8 m of the camera, then fading
+/// with the square of the distance.
+const MINION_SPATIAL_SCALE: f32 = 0.12;
+
+/// Plays regular enemies' sounds from where they happen, so off-screen threats can be heard.
+fn play_minion_sfx_system(
+    mut commands: Commands,
+    lib: Option<Res<CombatSfxLibrary>>,
+    settings: Res<AudioSettings>,
+    mut swings: MessageReader<SwingReleaseMessage>,
+    mut hits: MessageReader<DamageAppliedMessage>,
+    mut hit_variant: Local<usize>,
+) {
+    let swing_sounds = swings
+        .read()
+        .filter(|ev| matches!(ev.kind, CombatantKind::Minion))
+        .map(|ev| (CombatSfxClip::PlayerSwing, 0.60, ev.position));
+    let hit_sounds = hits
+        .read()
+        .filter(|ev| matches!(ev.defender_kind, CombatantKind::Minion))
+        .map(|ev| {
+            *hit_variant = hit_variant.wrapping_add(1);
+            let (clip, volume) = if ev.damage >= 280.0 {
+                (CombatSfxClip::HeavyCleaveSlam(*hit_variant), 0.90)
+            } else {
+                (CombatSfxClip::PlayerAxeSlashHit(*hit_variant), 0.86)
+            };
+            (clip, volume, ev.hit_point)
+        });
+    for (clip, base_volume, position) in swing_sounds.chain(hit_sounds) {
+        let volume = settings.effective_sfx_volume(base_volume);
+        let Some(lib) = lib.as_deref().filter(|_| volume > 0.0001) else {
+            continue;
+        };
+        commands.spawn((
+            AudioPlayer(lib.handle(clip)),
+            PlaybackSettings {
+                mode: PlaybackMode::Despawn,
+                volume: Volume::Linear(volume),
+                spatial: true,
+                spatial_scale: Some(SpatialScale::new(MINION_SPATIAL_SCALE)),
+                ..default()
+            },
+            Transform::from_translation(position),
+        ));
+    }
+}
+
 /// Spawns auto-despawning one-shot `AudioPlayer` entities in response to combat & cutscene messages.
 fn play_combat_sfx_system(
     mut commands: Commands,
@@ -1069,7 +1118,9 @@ fn play_combat_sfx_system(
 
     for ev in events.swing_release.read() {
         match ev.kind {
-            CombatantKind::Player | CombatantKind::Minion => {
+            // Handled by `play_minion_sfx_system`.
+            CombatantKind::Minion => {}
+            CombatantKind::Player => {
                 play_sfx(&mut commands, CombatSfxClip::PlayerSwing, 0.60);
             }
             CombatantKind::Boss => {
@@ -1173,6 +1224,9 @@ fn play_combat_sfx_system(
     }
 
     for ev in events.damage.read() {
+        if matches!(ev.defender_kind, CombatantKind::Minion) {
+            continue;
+        }
         let idx = vocal.hit_variant_idx;
         vocal.hit_variant_idx = vocal.hit_variant_idx.wrapping_add(1);
         let (clip, vol) = if ev.damage >= 280.0 {
@@ -1198,9 +1252,9 @@ fn play_combat_sfx_system(
         }
     }
 
-    for _ in events.riposte.read() {
+    for ev in events.riposte.read() {
         play_sfx(&mut commands, CombatSfxClip::RiposteBoom, 0.94);
-        if now - vocal.last_pain_time_s >= 0.25 {
+        if boss_q.contains(ev.defender) && now - vocal.last_pain_time_s >= 0.25 {
             play_sfx(&mut commands, CombatSfxClip::BossPain(vocal.pain_idx), 0.90);
             vocal.pain_idx = vocal.pain_idx.wrapping_add(1);
             vocal.last_pain_time_s = now;
