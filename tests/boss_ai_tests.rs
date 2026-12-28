@@ -16,6 +16,7 @@ use ashbound::combat::vitals::{HealingFlask, Health};
 use ashbound::combat::{
     CameraBasis, FlameIgnitionMessage, ParryStartedMessage, SwingReleaseMessage,
 };
+use ashbound::enemy::EnemyBody;
 use ashbound::input::PlayerInputState;
 use ashbound::player::{PLAYER_SPAWN_POS, Player, PlayerLocomotion};
 use ashbound::telemetry::RunConfig;
@@ -92,7 +93,7 @@ fn boss_tracking_locks_before_active_frames_so_side_rolls_are_fair() {
         .unwrap()
         .translation = Vec3::new(0.0, 1.38, 0.0);
     app.world_mut()
-        .get_mut::<BossVaelor>(boss_e)
+        .get_mut::<EnemyBody>(boss_e)
         .unwrap()
         .facing_yaw = PI;
     app.world_mut()
@@ -113,10 +114,10 @@ fn boss_tracking_locks_before_active_frames_so_side_rolls_are_fair() {
         .get_mut::<Transform>(player_e)
         .unwrap()
         .translation = Vec3::new(4.0, 0.94, 0.0);
-    let yaw_before = app.world().get::<BossVaelor>(boss_e).unwrap().facing_yaw;
+    let yaw_before = app.world().get::<EnemyBody>(boss_e).unwrap().facing_yaw;
 
     step_ticks(&mut app, 6);
-    let yaw_after = app.world().get::<BossVaelor>(boss_e).unwrap().facing_yaw;
+    let yaw_after = app.world().get::<EnemyBody>(boss_e).unwrap().facing_yaw;
     assert!(
         (yaw_after - yaw_before).abs() < 1e-4,
         "boss yaw must remain locked after tracking cutoff (before={yaw_before}, after={yaw_after})"
@@ -634,7 +635,7 @@ fn boss_moves_produce_authentic_multiphase_windup_and_strike_movement() {
         .unwrap()
         .translation = Vec3::new(0.0, 1.38, 0.0);
     app.world_mut()
-        .get_mut::<BossVaelor>(boss_e)
+        .get_mut::<EnemyBody>(boss_e)
         .unwrap()
         .facing_yaw = PI;
     app.world_mut()
@@ -685,7 +686,7 @@ fn earthshaker_sweep_shockwave_hits_within_ring_and_misses_outside() {
             .unwrap()
             .translation = Vec3::new(0.0, 1.38, 0.0);
         app.world_mut()
-            .get_mut::<BossVaelor>(boss_e)
+            .get_mut::<EnemyBody>(boss_e)
             .unwrap()
             .facing_yaw = PI;
         app.world_mut()
@@ -882,7 +883,7 @@ fn boss_phase3_cutscene_triggers_at_35_percent_completes_all_beats_and_resets_on
         .unwrap()
         .translation = Vec3::new(7.5, 1.38, 3.2);
     app.world_mut()
-        .get_mut::<BossVaelor>(boss_e)
+        .get_mut::<EnemyBody>(boss_e)
         .unwrap()
         .facing_yaw = 0.85;
     app.world_mut()
@@ -927,7 +928,7 @@ fn boss_phase3_cutscene_triggers_at_35_percent_completes_all_beats_and_resets_on
 
     // Verify exact arena-reset teleport + yaw alignment + lock-on clear on cutscene start
     let boss_pos = app.world().get::<Transform>(boss_e).unwrap().translation;
-    let boss_yaw = app.world().get::<BossVaelor>(boss_e).unwrap().facing_yaw;
+    let boss_yaw = app.world().get::<EnemyBody>(boss_e).unwrap().facing_yaw;
     let player_pos = app.world().get::<Transform>(player_e).unwrap().translation;
     let player_yaw = app
         .world()

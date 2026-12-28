@@ -4,6 +4,7 @@ pub mod audio;
 pub mod boss;
 pub mod camera;
 pub mod combat;
+pub mod enemy;
 pub mod input;
 pub mod player;
 pub mod render;
@@ -21,6 +22,7 @@ use crate::audio::CombatAudioPlugin;
 use crate::boss::BossPlugin;
 use crate::camera::CameraPlugin;
 use crate::combat::CombatCorePlugin;
+use crate::enemy::EnemyPlugin;
 use crate::input::{InputPlugin, InputStatePlugin};
 use crate::player::PlayerPhysicsPlugin;
 use crate::render::{Fsr3InitPlugin, Fsr3Plugin};
@@ -44,6 +46,7 @@ impl Plugin for HeadlessSimPlugin {
             ArenaPhysicsPlugin,
             PlayerPhysicsPlugin,
             CombatCorePlugin,
+            EnemyPlugin,
             BossPlugin,
         ));
     }

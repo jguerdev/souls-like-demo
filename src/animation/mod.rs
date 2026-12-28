@@ -32,6 +32,7 @@ pub use crate::animation::pose::{
 use crate::boss::BossVaelor;
 use crate::combat::CameraBasis;
 use crate::combat::state::ActionState;
+use crate::enemy::EnemyBody;
 use crate::player::{Player, PlayerLocomotion};
 
 /// Dual Animation Plugin:
@@ -101,6 +102,7 @@ type LocomotionUpdateQuery<'w, 's> = Query<
         &'static ActionState,
         Option<&'static PlayerLocomotion>,
         Option<&'static BossVaelor>,
+        Option<&'static EnemyBody>,
     ),
 >;
 
@@ -135,13 +137,13 @@ fn sync_locomotion_anim_states(
     let player_pos = player_pos_q.single().ok().map(|t| t.translation);
     let boss_pos = boss_pos_q.single().ok().map(|t| t.translation);
 
-    for (mut loco, tf, state, p_loco, b_loco) in &mut loco_q {
+    for (mut loco, tf, state, p_loco, b_loco, body) in &mut loco_q {
         let is_boss = b_loco.is_some();
         let boss_phase = b_loco.map(|b| b.phase).unwrap_or(1);
         let (world_vel, facing_yaw) = if let Some(pl) = p_loco {
             (pl.velocity, pl.facing_yaw)
-        } else if let Some(bl) = b_loco {
-            (bl.velocity, bl.facing_yaw)
+        } else if let Some(body) = body {
+            (body.velocity, body.facing_yaw)
         } else {
             (Vec3::ZERO, 0.0)
         };

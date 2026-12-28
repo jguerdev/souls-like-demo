@@ -18,6 +18,7 @@ use crate::animation::pose::{evaluate_combatant_pose, evaluate_combatant_pose_wi
 use crate::arena::{ArenaMaterials, make_hammered_metal_orm_image};
 use crate::boss::BossVaelor;
 use crate::combat::state::{ActionState, BossCutsceneState, CombatConfig, HitReaction, MoveTable};
+use crate::enemy::EnemyBody;
 use crate::player::{Player, PlayerLocomotion};
 
 /// Human-proportioned articulated medieval knight rig with elbow, knee, and cape joints
@@ -870,6 +871,7 @@ type FallbackRigAnimQuery<'w, 's> = Query<
         Option<&'static HitReaction>,
         Option<&'static PlayerLocomotion>,
         Option<&'static BossVaelor>,
+        Option<&'static EnemyBody>,
     ),
 >;
 
@@ -895,10 +897,10 @@ pub(crate) fn animate_articulated_rigs(
     let moves = &ctx.moves;
     let cs = ctx.cutscene.as_deref();
 
-    for (rig, mut loco_opt, state, hit_react_opt, p_loco, b_loco) in &mut rigs_q {
+    for (rig, mut loco_opt, state, hit_react_opt, p_loco, b_loco, body) in &mut rigs_q {
         let speed = p_loco
             .map(|l| l.velocity.length())
-            .or_else(|| b_loco.map(|b| b.velocity.length()))
+            .or_else(|| body.map(|b| b.velocity.length()))
             .unwrap_or(0.0);
         let boss_phase = b_loco.map(|b| b.phase).unwrap_or(1);
         let attack_strafe = b_loco.map(|b| b.attack_strafe_dir).unwrap_or(1.0);

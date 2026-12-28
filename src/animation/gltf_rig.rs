@@ -17,6 +17,7 @@ use crate::boss::BossVaelor;
 use crate::combat::state::{
     ActionState, BossCutsceneState, CombatConfig, HitReaction, MoveTable, PHASE3_SWORD_EXTRACT_S,
 };
+use crate::enemy::EnemyBody;
 use crate::player::{Player, PlayerLocomotion};
 
 /// Paths for optional external rigged humanoid & weapon glTF assets relative to `assets/`.
@@ -1387,7 +1388,7 @@ pub fn harvest_weapon_materials(
 
 /// Maps combatant [`ActionState`] to glTF `AnimationTransitions` when an external `.glb` provides clips.
 pub fn drive_gltf_animations(
-    states: Query<(&ActionState, Option<&PlayerLocomotion>, Option<&BossVaelor>)>,
+    states: Query<(&ActionState, Option<&PlayerLocomotion>, Option<&EnemyBody>)>,
     mut anim_q: Query<(
         &mut GltfAnimController,
         &mut AnimationPlayer,
@@ -1395,12 +1396,12 @@ pub fn drive_gltf_animations(
     )>,
 ) {
     for (mut ctrl, mut player, mut transitions) in &mut anim_q {
-        let Ok((state, p_loco, b_loco)) = states.get(ctrl.owner) else {
+        let Ok((state, p_loco, body)) = states.get(ctrl.owner) else {
             continue;
         };
         let speed = p_loco
             .map(|l| l.velocity.length())
-            .or_else(|| b_loco.map(|b| b.velocity.length()))
+            .or_else(|| body.map(|b| b.velocity.length()))
             .unwrap_or(0.0);
 
         let desired = match state {
@@ -1449,6 +1450,7 @@ type GltfRigAnimQuery<'w, 's> = Query<
         Option<&'static HitReaction>,
         Option<&'static PlayerLocomotion>,
         Option<&'static BossVaelor>,
+        Option<&'static EnemyBody>,
     ),
 >;
 
@@ -1745,11 +1747,12 @@ pub fn animate_gltf_humanoid_rigs(
     let moves = &ctx.moves;
     let cs = ctx.cutscene.as_deref();
 
-    for (mut rig, mut p3_rig_opt, mut loco_opt, state, hit_react_opt, p_loco, b_loco) in &mut rigs_q
+    for (mut rig, mut p3_rig_opt, mut loco_opt, state, hit_react_opt, p_loco, b_loco, body) in
+        &mut rigs_q
     {
         let speed = p_loco
             .map(|l| l.velocity.length())
-            .or_else(|| b_loco.map(|b| b.velocity.length()))
+            .or_else(|| body.map(|b| b.velocity.length()))
             .unwrap_or(0.0);
         let boss_phase = b_loco.map(|b| b.phase).unwrap_or(1);
         let attack_strafe = b_loco.map(|b| b.attack_strafe_dir).unwrap_or(1.0);
