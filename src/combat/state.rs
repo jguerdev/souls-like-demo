@@ -183,6 +183,9 @@ pub enum AttackId {
     TectonicInfernoSlam,
     DemonicEmberRampage,
     VolcanicUproot,
+    // Hollow Soldier
+    HollowSlash,
+    HollowOverhead,
 }
 
 /// Geometric collision profile for an attack's active melee hitbox so thrusts, wide cleaves,
@@ -263,6 +266,8 @@ impl AttackId {
             Self::TectonicInfernoSlam => "TectonicInfernoSlam",
             Self::DemonicEmberRampage => "DemonicEmberRampage",
             Self::VolcanicUproot => "VolcanicUproot",
+            Self::HollowSlash => "HollowSlash",
+            Self::HollowOverhead => "HollowOverhead",
         }
     }
 
@@ -975,6 +980,58 @@ impl Default for MoveTable {
             },
         );
 
+        moves.insert(
+            AttackId::HollowSlash,
+            AttackDef {
+                total_duration: 1.45,
+                active_start: 0.62,
+                active_end: 0.78,
+                combo_window_start: 1.45,
+                dodge_cancel_start: 1.45,
+                stamina_cost: 0.0,
+                damage: 110.0,
+                poise_damage: 24.0,
+                lunge_speed: 2.8,
+                lunge_start: 0.46,
+                lunge_end: 0.74,
+                parryable: true,
+                unblockable: false,
+                hyper_armor: false,
+                hitbox_shape: HitboxShape::ForwardCapsule,
+                hitbox_radius: 0.58,
+                hitbox_half_length: 0.55,
+                hitbox_forward_offset: 1.2,
+                hitbox_height: 1.1,
+                next_combo: None,
+                shockwave_ring: false,
+            },
+        );
+        moves.insert(
+            AttackId::HollowOverhead,
+            AttackDef {
+                total_duration: 1.85,
+                active_start: 0.86,
+                active_end: 1.02,
+                combo_window_start: 1.85,
+                dodge_cancel_start: 1.85,
+                stamina_cost: 0.0,
+                damage: 190.0,
+                poise_damage: 46.0,
+                lunge_speed: 3.4,
+                lunge_start: 0.66,
+                lunge_end: 0.94,
+                parryable: true,
+                unblockable: false,
+                hyper_armor: false,
+                hitbox_shape: HitboxShape::VerticalCleave,
+                hitbox_radius: 0.42,
+                hitbox_half_length: 0.8,
+                hitbox_forward_offset: 1.3,
+                hitbox_height: 1.2,
+                next_combo: None,
+                shockwave_ring: false,
+            },
+        );
         Self { moves }
     }
 }
