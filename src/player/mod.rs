@@ -1,13 +1,11 @@
-use std::time::Duration;
-
 use avian3d::prelude::*;
 use bevy::prelude::*;
 use tracing::info;
 
-use crate::arena::ARENA_RADIUS;
 use crate::combat::{CameraBasis, GameLayer, LockOnTarget, not_in_hitstop};
 use crate::input::PlayerInputState;
 use crate::telemetry::SimSet;
+use crate::world::ground::{CharacterMover, GroundState, MoverBody};
 
 /// Spawn origin for the player at the southern sanctuary approach.
 pub const PLAYER_SPAWN_POS: Vec3 = Vec3::new(0.0, 0.94, 12.0);
@@ -18,6 +16,7 @@ pub struct Player;
 
 /// Kinematic locomotion parameters and state for the player capsule controller.
 #[derive(Component, Debug, Clone)]
+#[require(GroundState)]
 pub struct PlayerLocomotion {
     pub facing_yaw: f32,
     pub velocity: Vec3,
@@ -120,17 +119,25 @@ fn spawn_player_entity(mut commands: Commands) {
     );
 }
 
-/// Advances player position via Avian3D `MoveAndSlide` against world and boss colliders,
-/// clamps to the circular sanctuary bounds, and updates facing yaw (strafing when locked on).
-fn player_move_and_slide_system(
+/// Advances the player against world and enemy colliders, following the ground, and updates facing yaw (strafing when locked on).
+pub fn player_move_and_slide_system(
     time: Res<Time<Fixed>>,
     input: Res<PlayerInputState>,
     basis: Res<CameraBasis>,
-    move_and_slide: MoveAndSlide,
+    mover: CharacterMover,
     targets: Query<&Transform, (With<LockOnTarget>, Without<Player>)>,
-    mut player_q: Query<(Entity, &mut Transform, &mut PlayerLocomotion, &Collider), With<Player>>,
+    mut player_q: Query<
+        (
+            Entity,
+            &mut Transform,
+            &mut PlayerLocomotion,
+            &mut GroundState,
+            &Collider,
+        ),
+        With<Player>,
+    >,
 ) {
-    let Ok((entity, mut transform, mut loco, collider)) = player_q.single_mut() else {
+    let Ok((entity, mut transform, mut loco, mut ground, collider)) = player_q.single_mut() else {
         return;
     };
 
@@ -150,42 +157,20 @@ fn player_move_and_slide_system(
         Vec3::ZERO
     };
 
-    let filter = SpatialQueryFilter::from_mask([GameLayer::World, GameLayer::EnemyBody])
-        .with_excluded_entities([entity]);
-
-    let config = MoveAndSlideConfig {
-        skin_width: 0.02,
-        ..default()
-    };
-
-    let output = move_and_slide.move_and_slide(
-        collider,
+    let (position, velocity) = mover.step(
+        &MoverBody {
+            entity,
+            collider,
+            center_y: loco.center_y,
+            blocked_by: GameLayer::EnemyBody,
+        },
+        &mut ground,
         transform.translation,
-        Quat::IDENTITY,
         desired_vel,
-        Duration::from_secs_f32(dt),
-        &config,
-        &filter,
-        |_| MoveAndSlideHitResponse::Accept,
+        dt,
     );
-
-    let mut next_pos = output.position;
-    next_pos.y = loco.center_y;
-
-    let max_r = ARENA_RADIUS - loco.capsule_radius - 0.15;
-    let xz = Vec2::new(next_pos.x, next_pos.z);
-    if xz.length() > max_r {
-        let clamped = xz.normalize() * max_r;
-        next_pos.x = clamped.x;
-        next_pos.z = clamped.y;
-    }
-
-    transform.translation = next_pos;
-    loco.velocity = Vec3::new(
-        output.projected_velocity.x,
-        0.0,
-        output.projected_velocity.z,
-    );
+    transform.translation = position;
+    loco.velocity = velocity;
 
     let mut target_yaw = loco.facing_yaw;
     if !loco.lock_facing_yaw {
