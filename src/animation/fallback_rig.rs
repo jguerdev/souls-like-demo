@@ -19,6 +19,7 @@ use crate::arena::{ArenaMaterials, make_hammered_metal_orm_image};
 use crate::boss::BossVaelor;
 use crate::combat::state::{ActionState, BossCutsceneState, CombatConfig, HitReaction, MoveTable};
 use crate::enemy::EnemyBody;
+use crate::enemy::mob::Mob;
 use crate::player::{Player, PlayerLocomotion};
 
 /// Human-proportioned articulated medieval knight rig with elbow, knee, and cape joints
@@ -66,6 +67,7 @@ pub(crate) fn spawn_articulated_rigs(
     mut assets: FallbackRigAssets,
     player_q: Query<Entity, (With<Player>, Without<ArticulatedRig>)>,
     boss_q: Query<Entity, (With<BossVaelor>, Without<ArticulatedRig>)>,
+    mob_q: Query<Entity, (With<Mob>, Without<ArticulatedRig>)>,
 ) {
     let metal_diff = assets
         .arena_mats
@@ -96,7 +98,7 @@ pub(crate) fn spawn_articulated_rigs(
             cloth_norm.clone(),
             leather_norm.clone(),
             player_e,
-            false,
+            RigStyle::Paladin,
         );
         commands
             .entity(player_e)
@@ -109,15 +111,38 @@ pub(crate) fn spawn_articulated_rigs(
         let rig = build_knight_rig(
             &mut commands,
             &mut assets,
-            metal_diff,
-            metal_norm,
-            cloth_norm,
-            leather_norm,
+            metal_diff.clone(),
+            metal_norm.clone(),
+            cloth_norm.clone(),
+            leather_norm.clone(),
             boss_e,
-            true,
+            RigStyle::Vaelor,
         );
         commands.entity(boss_e).insert((Visibility::default(), rig));
     }
+
+    for mob_e in &mob_q {
+        let rig = build_knight_rig(
+            &mut commands,
+            &mut assets,
+            metal_diff.clone(),
+            metal_norm.clone(),
+            cloth_norm.clone(),
+            leather_norm.clone(),
+            mob_e,
+            RigStyle::Hollow,
+        );
+        commands.entity(mob_e).insert((Visibility::default(), rig));
+    }
+}
+
+/// Who a procedural knight rig dresses up as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RigStyle {
+    Paladin,
+    Vaelor,
+    /// Rusted plate, rotten cloth, and a plain longsword.
+    Hollow,
 }
 
 /// Visual height/mass scale of Vaelor relative to the human-proportioned Paladin player.
@@ -134,8 +159,10 @@ fn build_knight_rig(
     cloth_norm: Option<Handle<Image>>,
     leather_norm: Option<Handle<Image>>,
     owner: Entity,
-    is_boss: bool,
+    style: RigStyle,
 ) -> ArticulatedRig {
+    let is_boss = style == RigStyle::Vaelor;
+    let is_hollow = style == RigStyle::Hollow;
     let images = &mut assets.images;
     let meshes = &mut assets.meshes;
     let materials = &mut assets.materials;
@@ -153,6 +180,8 @@ fn build_knight_rig(
     let armor_mat = materials.add(StandardMaterial {
         base_color: if is_boss {
             Color::srgb(0.28, 0.30, 0.35)
+        } else if is_hollow {
+            Color::srgb(0.34, 0.25, 0.19)
         } else {
             Color::srgb(0.72, 0.75, 0.80)
         },
@@ -170,6 +199,8 @@ fn build_knight_rig(
     let under_mat = materials.add(StandardMaterial {
         base_color: if is_boss {
             Color::srgb(0.14, 0.15, 0.18)
+        } else if is_hollow {
+            Color::srgb(0.20, 0.16, 0.13)
         } else {
             Color::srgb(0.46, 0.48, 0.53)
         },
@@ -182,6 +213,8 @@ fn build_knight_rig(
     let trim_mat = materials.add(StandardMaterial {
         base_color: if is_boss {
             Color::srgb(0.36, 0.36, 0.40)
+        } else if is_hollow {
+            Color::srgb(0.27, 0.20, 0.15)
         } else {
             Color::srgb(0.86, 0.71, 0.34)
         },
@@ -219,6 +252,8 @@ fn build_knight_rig(
     let cloak_mat = materials.add(StandardMaterial {
         base_color: if is_boss {
             Color::srgb(0.10, 0.095, 0.12)
+        } else if is_hollow {
+            Color::srgb(0.17, 0.13, 0.10)
         } else {
             Color::srgb(0.84, 0.81, 0.75)
         },
@@ -240,6 +275,8 @@ fn build_knight_rig(
     let weapon_mat = materials.add(StandardMaterial {
         base_color: if is_boss {
             Color::srgb(0.34, 0.36, 0.42)
+        } else if is_hollow {
+            Color::srgb(0.42, 0.36, 0.31)
         } else {
             Color::srgb(0.76, 0.79, 0.84)
         },
@@ -265,7 +302,7 @@ fn build_knight_rig(
     } else {
         None
     };
-    let shield_mat = if !is_boss {
+    let shield_mat = if style == RigStyle::Paladin {
         Some(materials.add(StandardMaterial {
             base_color: Color::srgb(0.72, 0.75, 0.80),
             base_color_texture: metal_diff,
@@ -296,6 +333,8 @@ fn build_knight_rig(
         .spawn((
             Name::new(if is_boss {
                 "VaelorRigRoot"
+            } else if is_hollow {
+                "HollowRigRoot"
             } else {
                 "PlayerRigRoot"
             }),
@@ -761,6 +800,41 @@ fn build_knight_rig(
                                 Transform::from_xyz(0.0, 0.0, -grip_len * 0.5 - 0.01),
                             ));
                         }
+                    })
+                    .id();
+            } else if is_hollow {
+                let (blade_len, grip_len) = (0.92, 0.20);
+                let blade_mesh = meshes.add(build_sword_blade_mesh(blade_len, 0.070, 0.020));
+                let guard_mesh = meshes.add(build_sword_crossguard_mesh(0.24, 0.030, 0.045));
+                let grip_mesh = meshes.add(Cylinder::new(0.017, grip_len));
+                let pommel_mesh = meshes.add(build_sword_pommel_mesh(0.030));
+                weapon_entity = p
+                    .spawn((
+                        Name::new("HollowLongsword"),
+                        Transform::from_xyz(0.0, -0.31, -0.02),
+                        Visibility::default(),
+                    ))
+                    .with_children(|sword| {
+                        sword.spawn((
+                            Mesh3d(grip_mesh),
+                            MeshMaterial3d(leather_mat),
+                            Transform::from_rotation(Quat::from_rotation_x(FRAC_PI_2)),
+                        ));
+                        sword.spawn((
+                            Mesh3d(pommel_mesh),
+                            MeshMaterial3d(trim_mat.clone()),
+                            Transform::from_xyz(0.0, 0.0, grip_len * 0.5 + 0.02),
+                        ));
+                        sword.spawn((
+                            Mesh3d(guard_mesh),
+                            MeshMaterial3d(trim_mat.clone()),
+                            Transform::from_xyz(0.0, 0.0, -grip_len * 0.5),
+                        ));
+                        sword.spawn((
+                            Mesh3d(blade_mesh),
+                            MeshMaterial3d(weapon_mat.clone()),
+                            Transform::from_xyz(0.0, 0.0, -grip_len * 0.5 - 0.01),
+                        ));
                     })
                     .id();
             } else {

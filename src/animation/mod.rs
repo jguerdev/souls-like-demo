@@ -33,6 +33,7 @@ use crate::boss::BossVaelor;
 use crate::combat::CameraBasis;
 use crate::combat::state::ActionState;
 use crate::enemy::EnemyBody;
+use crate::enemy::mob::{Mob, MobMode};
 use crate::player::{Player, PlayerLocomotion};
 
 /// Dual Animation Plugin:
@@ -88,7 +89,7 @@ type MissingLocomotionQuery<'w, 's> = Query<
     's,
     Entity,
     (
-        Or<(With<Player>, With<BossVaelor>)>,
+        Or<(With<Player>, With<EnemyBody>)>,
         Without<LocomotionAnimState>,
     ),
 >;
@@ -103,6 +104,7 @@ type LocomotionUpdateQuery<'w, 's> = Query<
         Option<&'static PlayerLocomotion>,
         Option<&'static BossVaelor>,
         Option<&'static EnemyBody>,
+        Option<&'static Mob>,
     ),
 >;
 
@@ -137,7 +139,7 @@ fn sync_locomotion_anim_states(
     let player_pos = player_pos_q.single().ok().map(|t| t.translation);
     let boss_pos = boss_pos_q.single().ok().map(|t| t.translation);
 
-    for (mut loco, tf, state, p_loco, b_loco, body) in &mut loco_q {
+    for (mut loco, tf, state, p_loco, b_loco, body, mob) in &mut loco_q {
         let is_boss = b_loco.is_some();
         let boss_phase = b_loco.map(|b| b.phase).unwrap_or(1);
         let (world_vel, facing_yaw) = if let Some(pl) = p_loco {
@@ -148,9 +150,10 @@ fn sync_locomotion_anim_states(
             (Vec3::ZERO, 0.0)
         };
 
-        let look_target_pos = if is_boss {
+        let watching_player = is_boss || mob.is_some_and(|m| m.mode == MobMode::Chase);
+        let look_target_pos = if watching_player {
             player_pos
-        } else if locked_on {
+        } else if locked_on && p_loco.is_some() {
             boss_pos
         } else {
             None
