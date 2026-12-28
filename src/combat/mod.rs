@@ -1,3 +1,4 @@
+pub mod combatant;
 pub mod damage;
 pub mod hitbox;
 pub mod input_buffer;
@@ -10,6 +11,7 @@ use bevy::prelude::*;
 use tracing::{debug, info};
 
 use crate::arena::ARENA_RADIUS;
+use crate::combat::combatant::{CombatTraits, Combatant, CombatantKind};
 use crate::combat::damage::{
     DamageAppliedMessage, DodgeEvadeMessage, HealAppliedMessage, ParrySuccessMessage,
     RiposteImpactMessage, RipostePulloutMessage, StaggeredMessage, damage_resolve_system,
@@ -20,8 +22,8 @@ use crate::combat::hitbox::{
 use crate::combat::input_buffer::{BufferedAction, InputBuffer, buffer_player_inputs_system};
 use crate::combat::state::{
     ActionState, AttackId, BossCutsceneBeatMessage, BossCutsceneMessage, BossCutsceneState,
-    BossCutsceneSwordMessage, CombatConfig, CombatantRole, DamageMultiplier, HitReaction,
-    HitstopState, MoveTable, NearMissTracker, can_riposte_target,
+    BossCutsceneSwordMessage, CombatConfig, DamageMultiplier, HitReaction, HitstopState, MoveTable,
+    NearMissTracker, can_riposte_target,
 };
 use crate::combat::vitals::{HealingFlask, Health, Poise, Stamina, vitals_tick_system};
 use crate::player::{Player, PlayerLocomotion};
@@ -85,7 +87,7 @@ impl Default for CameraBasis {
 #[derive(Message, Debug, Clone)]
 pub struct SwingStartedMessage {
     pub entity: Entity,
-    pub role: CombatantRole,
+    pub kind: CombatantKind,
     pub move_id: AttackId,
     pub position: Vec3,
 }
@@ -95,7 +97,7 @@ pub struct SwingStartedMessage {
 #[derive(Message, Debug, Clone)]
 pub struct SwingReleaseMessage {
     pub entity: Entity,
-    pub role: CombatantRole,
+    pub kind: CombatantKind,
     pub move_id: AttackId,
     pub position: Vec3,
 }
@@ -105,7 +107,7 @@ pub struct SwingReleaseMessage {
 #[derive(Message, Debug, Clone)]
 pub struct FlameIgnitionMessage {
     pub entity: Entity,
-    pub role: CombatantRole,
+    pub kind: CombatantKind,
     pub move_id: AttackId,
     pub position: Vec3,
 }
@@ -380,7 +382,8 @@ fn attach_player_combat_components(
     };
 
     commands.entity(player).insert((
-        CombatantRole::Player,
+        Combatant::new(CombatantKind::Player, "Player"),
+        CombatTraits::player(&cfg),
         DamageMultiplier::default(),
         ActionState::Locomotion,
         InputBuffer::default(),
@@ -424,7 +427,7 @@ type PlayerHsmQuery<'w, 's> = Query<
     's,
     (
         Entity,
-        &'static CombatantRole,
+        &'static Combatant,
         &'static Transform,
         &'static mut PlayerLocomotion,
         &'static mut ActionState,
@@ -443,7 +446,7 @@ type BossHsmTargetQuery<'w, 's> = Query<
     's,
     (
         Entity,
-        &'static CombatantRole,
+        &'static Combatant,
         &'static Transform,
         &'static mut ActionState,
         &'static mut Health,
@@ -493,7 +496,7 @@ fn player_state_machine_system(
     let heal_empty_writer = &mut writers.heal_empty;
     let Ok((
         player_entity,
-        role,
+        combatant,
         player_tf,
         mut loco,
         mut state,
@@ -509,7 +512,7 @@ fn player_state_machine_system(
     };
 
     let dt = time.delta_secs();
-    let actor = role.actor_name();
+    let actor: &str = &combatant.name;
 
     let locked_target_pos = basis.locked_target.and_then(|e| {
         bosses_q
@@ -623,7 +626,7 @@ fn player_state_machine_system(
             }
             if !*impact_applied && *elapsed >= cfg.riposte_impact_s {
                 *impact_applied = true;
-                if let Ok((_, b_role, b_tf, mut b_state, mut b_hp, mut b_swing)) =
+                if let Ok((_, b_combatant, b_tf, mut b_state, mut b_hp, mut b_swing)) =
                     bosses_q.get_mut(target)
                 {
                     let raw_fwd = b_tf.forward().as_vec3();
@@ -649,7 +652,7 @@ fn player_state_machine_system(
                         tick.time_s,
                         CombatLogEvent::RiposteExecuted {
                             attacker: actor.to_string(),
-                            defender: b_role.actor_name().to_string(),
+                            defender: b_combatant.name.to_string(),
                             damage: cfg.riposte_damage,
                         },
                     );
@@ -670,7 +673,7 @@ fn player_state_machine_system(
                             tick.tick,
                             tick.time_s,
                             CombatLogEvent::StateTransition {
-                                actor: b_role.actor_name().to_string(),
+                                actor: b_combatant.name.to_string(),
                                 from: prev,
                                 to: b_state.label(),
                             },
@@ -905,7 +908,7 @@ fn player_state_machine_system(
 
                         if let Some((target_entity, _)) = riposte_target {
                             let mut align_target = player_tf.translation;
-                            if let Ok((_, b_role, b_tf, mut b_state, _, mut b_swing)) =
+                            if let Ok((_, b_combatant, b_tf, mut b_state, _, mut b_swing)) =
                                 bosses_q.get_mut(target_entity)
                             {
                                 let prev_boss = b_state.label();
@@ -931,7 +934,7 @@ fn player_state_machine_system(
                                     tick.tick,
                                     tick.time_s,
                                     CombatLogEvent::StateTransition {
-                                        actor: b_role.actor_name().to_string(),
+                                        actor: b_combatant.name.to_string(),
                                         from: prev_boss,
                                         to: b_state.label(),
                                     },
@@ -962,7 +965,7 @@ fn player_state_machine_system(
                                 swing_tracker.reset();
                                 swing_writer.write(SwingStartedMessage {
                                     entity: player_entity,
-                                    role: *role,
+                                    kind: combatant.kind,
                                     move_id: AttackId::Light1,
                                     position: player_tf.translation,
                                 });
@@ -987,7 +990,7 @@ fn player_state_machine_system(
                             swing_tracker.reset();
                             swing_writer.write(SwingStartedMessage {
                                 entity: player_entity,
-                                role: *role,
+                                kind: combatant.kind,
                                 move_id: AttackId::Heavy1,
                                 position: player_tf.translation,
                             });
@@ -1095,7 +1098,7 @@ fn player_state_machine_system(
                         swing_tracker.reset();
                         swing_writer.write(SwingStartedMessage {
                             entity: player_entity,
-                            role: *role,
+                            kind: combatant.kind,
                             move_id: next_move,
                             position: player_tf.translation,
                         });
@@ -1147,7 +1150,7 @@ fn player_state_machine_system(
                         swing_tracker.reset();
                         swing_writer.write(SwingStartedMessage {
                             entity: player_entity,
-                            role: *role,
+                            kind: combatant.kind,
                             move_id: AttackId::RollAttack,
                             position: player_tf.translation,
                         });

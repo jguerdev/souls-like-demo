@@ -1023,23 +1023,6 @@ impl MoveTable {
     }
 }
 
-/// Identifies combatant affiliation for hitboxes, damage routing, and telemetry.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CombatantRole {
-    Player,
-    Boss,
-}
-
-impl CombatantRole {
-    /// Returns the display/telemetry actor name (`"Player"` or `"Vaelor"`).
-    pub fn actor_name(self) -> &'static str {
-        match self {
-            Self::Player => "Player",
-            Self::Boss => "Vaelor",
-        }
-    }
-}
-
 /// Optional damage multiplier applied by Phase 2 boss empowerment (`1.15`).
 #[derive(Component, Debug, Clone, Copy)]
 pub struct DamageMultiplier(pub f32);

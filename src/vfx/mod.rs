@@ -45,13 +45,14 @@ use crate::arena::{
     make_tileable_noise_atlas_image,
 };
 use crate::boss::{BossPhaseTransitionMessage, BossVaelor};
+use crate::combat::combatant::CombatantKind;
 use crate::combat::damage::{
     DamageAppliedMessage, HealAppliedMessage, ParrySuccessMessage, RiposteImpactMessage,
     RipostePulloutMessage,
 };
 use crate::combat::state::{
     ActionState, AttackId, BossCutsceneBeat, BossCutsceneBeatMessage, BossCutsceneSwordMessage,
-    CombatantRole, CutsceneSwordEvent, MoveTable, PHASE3_SWORD_EXTRACT_S,
+    CutsceneSwordEvent, MoveTable, PHASE3_SWORD_EXTRACT_S,
 };
 use crate::combat::{FlameIgnitionMessage, ParryStartedMessage, SwingReleaseMessage};
 
@@ -433,7 +434,7 @@ fn spawn_slash_arc_vfx(
         let Ok(tf) = transforms.get(ev.entity) else {
             continue;
         };
-        let is_boss = matches!(ev.role, CombatantRole::Boss);
+        let is_boss = matches!(ev.kind, CombatantKind::Boss);
         let uniform = if is_boss {
             if ev.move_id.is_flame_special() || boss_phase >= 3 {
                 SlashRibbonUniform::boss_flame_special()

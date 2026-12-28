@@ -14,11 +14,12 @@ use crate::boss::ai::{
     boss_attack_motion, cooldown_for_boss_move, next_rand_f32, roll_boss_combo_followup,
     select_boss_move, signed_angle_deg_xz,
 };
+use crate::combat::combatant::{CombatTraits, Combatant, CombatantKind};
 use crate::combat::hitbox::{ActiveSwingTracker, HurtboxOf};
 use crate::combat::input_buffer::InputBuffer;
 use crate::combat::state::{
     ActionState, AttackId, BossCutsceneBeat, BossCutsceneBeatMessage, BossCutsceneMessage,
-    BossCutsceneState, BossCutsceneSwordMessage, CombatConfig, CombatantRole, CutsceneSwordEvent,
+    BossCutsceneState, BossCutsceneSwordMessage, CombatConfig, CutsceneSwordEvent,
     DamageMultiplier, HitReaction, HitstopState, MoveTable, NearMissTracker,
     PHASE3_CUTSCENE_ASCENSION_S, PHASE3_CUTSCENE_DURATION_S, PHASE3_CUTSCENE_RIP_CUIRASS_S,
     PHASE3_CUTSCENE_RIP_LEFT_S, PHASE3_CUTSCENE_RIP_RIGHT_S, PHASE3_SWORD_EXTRACT_S,
@@ -182,7 +183,8 @@ fn spawn_vaelor_entity(
         .spawn((
             Name::new("VaelorTheAshboundWarden"),
             boss.clone(),
-            CombatantRole::Boss,
+            Combatant::new(CombatantKind::Boss, "Vaelor"),
+            CombatTraits::boss(&cfg),
             DamageMultiplier(1.0),
             LockOnTarget { lock_height: 1.75 },
             ActionState::Locomotion,
@@ -221,7 +223,7 @@ fn spawn_vaelor_entity(
 /// Query tuple for Vaelor's AI and action state machine in [`boss_ai_and_state_system`].
 type BossAiQuery<'a> = (
     Entity,
-    &'a CombatantRole,
+    &'a Combatant,
     &'a mut Transform,
     &'a mut BossVaelor,
     &'a mut ActionState,
@@ -297,7 +299,7 @@ fn boss_ai_and_state_system(
     };
     let Ok((
         boss_entity,
-        role,
+        combatant,
         mut boss_tf,
         mut boss,
         mut state,
@@ -312,7 +314,7 @@ fn boss_ai_and_state_system(
     };
 
     let dt = time.delta_secs();
-    let actor = role.actor_name();
+    let actor: &str = &combatant.name;
 
     for cd in boss.move_cooldowns.values_mut() {
         *cd = (*cd - dt).max(0.0);
@@ -715,7 +717,7 @@ fn boss_ai_and_state_system(
                 boss.flame_ignited = true;
                 flame_writer.write(FlameIgnitionMessage {
                     entity: boss_entity,
-                    role: *role,
+                    kind: combatant.kind,
                     move_id,
                     position: boss_tf.translation,
                 });
@@ -829,7 +831,7 @@ fn boss_ai_and_state_system(
             .insert(followup_move, cooldown_for_boss_move(followup_move));
         swing_writer.write(SwingStartedMessage {
             entity: boss_entity,
-            role: *role,
+            kind: combatant.kind,
             move_id: followup_move,
             position: boss_tf.translation,
         });
@@ -857,7 +859,7 @@ fn boss_ai_and_state_system(
         start_boss_attack(
             BossAttackStart {
                 boss_entity,
-                role: *role,
+                combatant,
                 boss_pos: boss_tf.translation,
                 move_id: AttackId::AshJumpSlam,
                 dir_to_player,
@@ -904,7 +906,7 @@ fn boss_ai_and_state_system(
         start_boss_attack(
             BossAttackStart {
                 boss_entity,
-                role: *role,
+                combatant,
                 boss_pos: boss_tf.translation,
                 move_id: decision.chosen,
                 dir_to_player,
@@ -945,7 +947,7 @@ fn boss_ai_and_state_system(
 /// Snapshot of immutable parameters describing a newly chosen boss attack.
 struct BossAttackStart<'a> {
     boss_entity: Entity,
-    role: CombatantRole,
+    combatant: &'a Combatant,
     boss_pos: Vec3,
     move_id: AttackId,
     dir_to_player: Vec3,
@@ -967,7 +969,7 @@ fn start_boss_attack(
 ) {
     let BossAttackStart {
         boss_entity,
-        role,
+        combatant,
         boss_pos,
         move_id,
         dir_to_player,
@@ -1023,14 +1025,14 @@ fn start_boss_attack(
         tick.tick,
         tick.time_s,
         CombatLogEvent::StateTransition {
-            actor: role.actor_name().to_string(),
+            actor: combatant.name.to_string(),
             from: from_label,
             to: state.label(),
         },
     );
     swing_writer.write(SwingStartedMessage {
         entity: boss_entity,
-        role,
+        kind: combatant.kind,
         move_id,
         position: boss_pos,
     });

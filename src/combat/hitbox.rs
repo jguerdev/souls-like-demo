@@ -5,10 +5,11 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use tracing::trace;
 
+use crate::combat::SwingReleaseMessage;
+use crate::combat::combatant::Combatant;
 use crate::combat::state::{
-    ActionState, AttackDef, AttackId, CombatantRole, DamageMultiplier, HitboxShape, MoveTable,
+    ActionState, AttackDef, AttackId, DamageMultiplier, HitboxShape, MoveTable,
 };
-use crate::combat::{GameLayer, SwingReleaseMessage};
 use crate::telemetry::{CombatFlightRecorder, CombatLogEvent, FixedTickCounter};
 
 /// Links a sensor hurtbox entity back to its owning combatant entity.
@@ -188,7 +189,7 @@ pub fn build_melee_hitbox_shape(
 /// Query tuple for combatants whose active attack windows are evaluated in [`hitbox_detection_system`].
 type AttackerHitboxQuery<'a> = (
     Entity,
-    &'a CombatantRole,
+    &'a Combatant,
     &'a Transform,
     &'a mut ActionState,
     &'a mut ActiveSwingTracker,
@@ -218,7 +219,7 @@ pub fn hitbox_detection_system(
     let recorder = &mut out.recorder;
     let hit_writer = &mut out.hit_writer;
     let release_writer = &mut out.release_writer;
-    for (attacker_entity, role, tf, mut state, mut tracker, dmg_mult) in &mut attackers {
+    for (attacker_entity, combatant, tf, mut state, mut tracker, dmg_mult) in &mut attackers {
         let ActionState::Attack {
             move_id,
             elapsed,
@@ -240,14 +241,14 @@ pub fn hitbox_detection_system(
             *hitbox_opened = true;
             release_writer.write(SwingReleaseMessage {
                 entity: attacker_entity,
-                role: *role,
+                kind: combatant.kind,
                 move_id,
                 position: tf.translation,
             });
             trace!(
                 target: "ashbound::hitbox",
                 tick = tick.tick,
-                actor = role.actor_name(),
+                actor = %combatant.name,
                 move_id = move_id.as_str(),
                 "Hitbox window OPEN"
             );
@@ -255,7 +256,7 @@ pub fn hitbox_detection_system(
                 tick.tick,
                 tick.time_s,
                 CombatLogEvent::HitboxWindow {
-                    actor: role.actor_name().to_string(),
+                    actor: combatant.name.to_string(),
                     move_id: move_id.as_str().to_string(),
                     open: true,
                 },
@@ -271,7 +272,7 @@ pub fn hitbox_detection_system(
                 trace!(
                     target: "ashbound::hitbox",
                     tick = tick.tick,
-                    actor = role.actor_name(),
+                    actor = %combatant.name,
                     move_id = move_id.as_str(),
                     "Hitbox window CLOSE"
                 );
@@ -279,7 +280,7 @@ pub fn hitbox_detection_system(
                     tick.tick,
                     tick.time_s,
                     CombatLogEvent::HitboxWindow {
-                        actor: role.actor_name().to_string(),
+                        actor: combatant.name.to_string(),
                         move_id: move_id.as_str().to_string(),
                         open: false,
                     },
@@ -288,10 +289,7 @@ pub fn hitbox_detection_system(
             continue;
         }
 
-        let target_layer = match role {
-            CombatantRole::Player => GameLayer::EnemyHurtbox,
-            CombatantRole::Boss => GameLayer::PlayerHurtbox,
-        };
+        let target_layer = combatant.faction().target_hurtbox_layer();
         let filter = SpatialQueryFilter::from_mask([target_layer]);
         let mult = dmg_mult.map(|m| m.0).unwrap_or(1.0);
         let attack_dir = Vec3::new(tf.forward().x, 0.0, tf.forward().z).normalize_or_zero();
@@ -375,7 +373,7 @@ pub fn hitbox_detection_system(
                 trace!(
                     target: "ashbound::hitbox",
                     tick = tick.tick,
-                    attacker = role.actor_name(),
+                    attacker = %combatant.name,
                     defender = ?defender,
                     move_id = move_id.as_str(),
                     "Hurtbox overlap detected"
