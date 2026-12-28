@@ -1,5 +1,6 @@
 pub mod debug_hud;
 pub mod hud_icons;
+mod mob_bars;
 pub mod notice;
 pub mod settings_menu;
 
@@ -14,7 +15,9 @@ use crate::combat::{CameraBasis, HealEmptyMessage, LockOnTarget, PrayerSpokenMes
 use crate::enemy::EnemyBody;
 use crate::input::{BindableAction, InputDevice, KeyBindings, PlayerInputState};
 use crate::player::Player;
+use crate::ui::mob_bars::{spawn_mob_bars, update_mob_bars};
 use crate::ui::notice::{spawn_checkpoint_notice, update_checkpoint_notice};
+use crate::world::encounter::BossEncounter;
 
 pub use debug_hud::{DebugHudPlugin, DebugHudState};
 pub use hud_icons::{
@@ -220,7 +223,13 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((DebugHudPlugin, SettingsMenuPlugin))
             .add_systems(Startup, (spawn_souls_hud, spawn_checkpoint_notice))
-            .add_systems(Update, update_checkpoint_notice)
+            .add_systems(
+                Update,
+                (
+                    update_checkpoint_notice,
+                    (spawn_mob_bars, update_mob_bars).chain(),
+                ),
+            )
             .add_systems(
                 Update,
                 (
@@ -1482,8 +1491,8 @@ fn update_lock_on_reticle(
     }
 }
 
-type BossRiposteQuery<'w, 's> =
-    Query<'w, 's, (&'static Transform, &'static ActionState), (With<BossVaelor>, Without<Player>)>;
+type EnemyRiposteQuery<'w, 's> =
+    Query<'w, 's, (&'static Transform, &'static ActionState), (With<EnemyBody>, Without<Player>)>;
 
 /// Bundled prompt UI queries for [`update_riposte_prompt`].
 #[derive(bevy::ecs::system::SystemParam)]
@@ -1493,13 +1502,13 @@ struct RipostePromptUi<'w, 's> {
     text: Query<'w, 's, &'static mut Text, With<RipostePromptText>>,
 }
 
-/// Shows the riposte prompt whenever the player is idle inside a staggered boss's frontal cone.
+/// Shows the riposte prompt whenever the player is idle inside a staggered enemy's frontal cone.
 fn update_riposte_prompt(
     cfg: Res<CombatConfig>,
     input: Res<PlayerInputState>,
     keybinds: Res<KeyBindings>,
     player_q: Query<(&Transform, &ActionState), With<Player>>,
-    boss_q: BossRiposteQuery,
+    enemies_q: EnemyRiposteQuery,
     mut prompt_ui: RipostePromptUi,
     mut last_device: Local<Option<InputDevice>>,
 ) {
@@ -1512,24 +1521,25 @@ fn update_riposte_prompt(
         }
         return;
     }
-    let (Ok((p_tf, p_state)), Ok((b_tf, b_state))) = (player_q.single(), boss_q.single()) else {
+    let Ok((p_tf, p_state)) = player_q.single() else {
         return;
     };
 
     let show = matches!(*p_state, ActionState::Locomotion)
-        && matches!(
-            *b_state,
-            ActionState::Staggered {
-                riposte_vulnerable: true,
-                ..
-            }
-        )
-        && can_riposte_target(
-            p_tf.translation,
-            b_tf.translation,
-            b_tf.forward().as_vec3(),
-            &cfg,
-        );
+        && enemies_q.iter().any(|(tf, state)| {
+            matches!(
+                *state,
+                ActionState::Staggered {
+                    riposte_vulnerable: true,
+                    ..
+                }
+            ) && can_riposte_target(
+                p_tf.translation,
+                tf.translation,
+                tf.forward().as_vec3(),
+                &cfg,
+            )
+        });
 
     let next_vis = if show {
         Visibility::Visible
@@ -1779,20 +1789,21 @@ fn update_cutscene_cinematic_ui(
 
 /// Hides 100% of persistent [`GameplayHudRoot`] nodes while [`BossCutsceneState::active`] is
 /// `true` and restores them immediately when the cutscene finishes or on rematch.
+/// Vaelor's bar additionally stays hidden unless the fight is on.
 pub fn sync_cutscene_hud_visibility(
     cutscene: Option<Res<BossCutsceneState>>,
-    mut roots_q: Query<&mut Visibility, With<GameplayHudRoot>>,
+    encounter: Option<Res<BossEncounter>>,
+    mut roots_q: Query<(&mut Visibility, Has<BossHealthHud>), With<GameplayHudRoot>>,
 ) {
-    let active = cutscene.as_deref().is_some_and(|c| c.active);
-    let target = if active {
-        Visibility::Hidden
-    } else {
-        Visibility::Inherited
-    };
-    for mut vis in &mut roots_q {
-        if *vis != target {
-            *vis = target;
-        }
+    let cinematic = cutscene.as_deref().is_some_and(|c| c.active);
+    let fighting = encounter.is_none_or(|e| *e == BossEncounter::Active);
+    for (mut vis, is_boss_bar) in &mut roots_q {
+        let target = if cinematic || (is_boss_bar && !fighting) {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        vis.set_if_neq(target);
     }
 }
 
