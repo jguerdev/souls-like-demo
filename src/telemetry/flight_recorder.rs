@@ -333,6 +333,25 @@ impl CombatFlightRecorder {
         }
     }
 
+    /// Appends a [`CombatLogEvent::StateTransition`] for `actor` at the current tick.
+    pub fn record_transition(
+        &mut self,
+        tick: &super::FixedTickCounter,
+        actor: &str,
+        from: String,
+        to: String,
+    ) {
+        self.record(
+            tick.tick,
+            tick.time_s,
+            CombatLogEvent::StateTransition {
+                actor: actor.to_string(),
+                from,
+                to,
+            },
+        );
+    }
+
     /// Appends a combat event record to both the in-memory ring buffer and the JSONL file.
     pub fn record(&mut self, tick: u64, time_s: f64, event: CombatLogEvent) {
         let record = CombatLogRecord {
