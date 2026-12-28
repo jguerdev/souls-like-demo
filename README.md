@@ -54,6 +54,7 @@ GitHub Actions runs formatting, strict Clippy, tests, optional-feature checks, h
 | **Debug & Hitbox Gizmos** | `F3` (Overlay + Hitboxes), `F4` (Combat Log Feed) | `Select` / `Share` (`F3`) |
 
 ## Combat Tuning & Logs
-- **Data-Driven Configs:** `assets/config/combat.ron` and `assets/config/moves.ron`
+- **Data-Driven Configs:** `assets/config/combat.ron`, `assets/config/moves.ron`, and `assets/config/enemies.ron`
+- **World Layout:** `assets/levels/ashbound.ron` (blocks, ramps, gates, checkpoints, enemy spawns). Start anywhere with `--start <checkpoint id>`, or `--start sanctuary` for the duel.
 - **Runtime Log:** `logs/ashbound.log` (non-blocking rolling plain-text log)
 - **Combat Flight Recorder:** `logs/combat_events.jsonl` (tick-indexed JSONL event trace including near-miss parry/roll timing diagnostics)
