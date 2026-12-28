@@ -42,7 +42,7 @@ impl Plugin for HeadlessSimPlugin {
             TelemetryPlugin,
             InputStatePlugin,
             ArenaPhysicsPlugin,
-            PlayerPhysicsPlugin::default(),
+            PlayerPhysicsPlugin,
             CombatCorePlugin,
             BossPlugin,
         ));

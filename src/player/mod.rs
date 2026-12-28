@@ -16,11 +16,6 @@ pub const PLAYER_SPAWN_POS: Vec3 = Vec3::new(0.0, 0.94, 12.0);
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Player;
 
-/// Placeholder boss anchor used in Milestone 2 for Lock-On framing & actor separation
-/// before full Vaelor spawns in Milestone 4.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct DummyBossAnchor;
-
 /// Kinematic locomotion parameters and state for the player capsule controller.
 #[derive(Component, Debug, Clone)]
 pub struct PlayerLocomotion {
@@ -85,14 +80,10 @@ pub fn lerp_angle(current: f32, target: f32, t: f32) -> f32 {
 }
 
 /// Headless-safe player controller plugin (capsule physics + deterministic Move-and-Slide).
-#[derive(Default)]
-pub struct PlayerPhysicsPlugin {
-    pub spawn_dummy_boss_anchor: bool,
-}
+pub struct PlayerPhysicsPlugin;
 
 impl Plugin for PlayerPhysicsPlugin {
     fn build(&self, app: &mut App) {
-        let spawn_dummy = self.spawn_dummy_boss_anchor;
         app.init_resource::<CameraBasis>()
             .add_systems(Startup, spawn_player_entity)
             .add_systems(
@@ -101,22 +92,6 @@ impl Plugin for PlayerPhysicsPlugin {
                     .in_set(SimSet::Movement)
                     .run_if(not_in_hitstop),
             );
-
-        if spawn_dummy {
-            app.add_systems(Startup, spawn_dummy_boss_anchor_entity);
-        }
-    }
-}
-
-/// Visual attachment plugin for player & dummy anchor in windowed mode.
-pub struct PlayerVisualPlugin;
-
-impl Plugin for PlayerVisualPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(
-            PostStartup,
-            (attach_player_placeholder_visuals, attach_dummy_boss_visuals),
-        );
     }
 }
 
@@ -143,135 +118,6 @@ fn spawn_player_entity(mut commands: Commands) {
         spawn = ?PLAYER_SPAWN_POS,
         "Spawned Player kinematic capsule controller"
     );
-}
-
-/// Spawns a stationary lock-on target anchor when `PlayerPhysicsPlugin::spawn_dummy_boss_anchor`
-/// is enabled for isolated Milestone 2 camera/locomotion harnesses.
-fn spawn_dummy_boss_anchor_entity(mut commands: Commands) {
-    let boss_layers = CollisionLayers::new(
-        GameLayer::BossBody,
-        [GameLayer::World, GameLayer::PlayerBody],
-    );
-
-    commands.spawn((
-        Name::new("DummyBossAnchor"),
-        DummyBossAnchor,
-        LockOnTarget { lock_height: 1.65 },
-        RigidBody::Kinematic,
-        Collider::capsule(0.65, 1.5),
-        boss_layers,
-        Transform::from_xyz(0.0, 1.4, -6.0),
-    ));
-}
-
-/// Attaches simple armored placeholder geometry to the player when `PlayerVisualPlugin` is used.
-fn attach_player_placeholder_visuals(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    player_q: Query<Entity, With<Player>>,
-) {
-    let Ok(player_entity) = player_q.single() else {
-        return;
-    };
-
-    let armor_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.24, 0.27, 0.33),
-        metallic: 0.84,
-        perceptual_roughness: 0.36,
-        ..default()
-    });
-    let cloak_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.18, 0.08, 0.09),
-        perceptual_roughness: 0.92,
-        ..default()
-    });
-    let blade_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.76, 0.80, 0.86),
-        metallic: 0.94,
-        perceptual_roughness: 0.22,
-        ..default()
-    });
-
-    let body = meshes.add(Capsule3d::new(0.32, 0.86));
-    let helm = meshes.add(Sphere::new(0.22));
-    let cloak = meshes.add(Cuboid::new(0.56, 0.95, 0.08));
-    let sword = meshes.add(Cuboid::new(0.06, 0.04, 1.25));
-
-    commands
-        .entity(player_entity)
-        .insert(Visibility::default())
-        .with_children(|parent| {
-            parent.spawn((
-                Name::new("PlayerArmorTorso"),
-                Mesh3d(body),
-                MeshMaterial3d(armor_mat.clone()),
-                Transform::from_xyz(0.0, -0.05, 0.0),
-            ));
-            parent.spawn((
-                Name::new("PlayerHelm"),
-                Mesh3d(helm),
-                MeshMaterial3d(armor_mat),
-                Transform::from_xyz(0.0, 0.68, 0.0),
-            ));
-            parent.spawn((
-                Name::new("PlayerCloak"),
-                Mesh3d(cloak),
-                MeshMaterial3d(cloak_mat),
-                Transform::from_xyz(0.0, 0.02, 0.28).with_rotation(Quat::from_rotation_x(0.12)),
-            ));
-            parent.spawn((
-                Name::new("PlayerLongsword"),
-                Mesh3d(sword),
-                MeshMaterial3d(blade_mat),
-                Transform::from_xyz(0.42, 0.12, -0.45),
-            ));
-        });
-}
-
-/// Attaches placeholder geometry to [`DummyBossAnchor`] when `PlayerVisualPlugin` is used.
-fn attach_dummy_boss_visuals(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    boss_q: Query<Entity, With<DummyBossAnchor>>,
-) {
-    let Ok(boss_entity) = boss_q.single() else {
-        return;
-    };
-
-    let warden_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.14, 0.15, 0.18),
-        metallic: 0.88,
-        perceptual_roughness: 0.34,
-        ..default()
-    });
-    let ember_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(1.0, 0.42, 0.12),
-        emissive: LinearRgba::new(8.0, 2.2, 0.4, 1.0),
-        ..default()
-    });
-
-    let body = meshes.add(Capsule3d::new(0.56, 1.45));
-    let visor = meshes.add(Cuboid::new(0.36, 0.08, 0.12));
-
-    commands
-        .entity(boss_entity)
-        .insert(Visibility::default())
-        .with_children(|parent| {
-            parent.spawn((
-                Name::new("DummyWardenBody"),
-                Mesh3d(body),
-                MeshMaterial3d(warden_mat),
-                Transform::IDENTITY,
-            ));
-            parent.spawn((
-                Name::new("DummyWardenVisor"),
-                Mesh3d(visor),
-                MeshMaterial3d(ember_mat),
-                Transform::from_xyz(0.0, 0.92, 0.46),
-            ));
-        });
 }
 
 /// Advances player position via Avian3D `MoveAndSlide` against world and boss colliders,

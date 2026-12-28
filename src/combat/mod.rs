@@ -24,7 +24,7 @@ use crate::combat::state::{
     HitstopState, MoveTable, NearMissTracker, can_riposte_target,
 };
 use crate::combat::vitals::{HealingFlask, Health, Poise, Stamina, vitals_tick_system};
-use crate::player::{DummyBossAnchor, Player, PlayerLocomotion};
+use crate::player::{Player, PlayerLocomotion};
 use crate::telemetry::{CombatFlightRecorder, CombatLogEvent, FixedTickCounter, SimSet};
 
 /// Explicit Avian3D collision layers used for world geometry, character bodies,
@@ -313,10 +313,7 @@ impl Plugin for CombatCorePlugin {
             .add_message::<HealStartedMessage>()
             .add_message::<PrayerSpokenMessage>()
             .add_message::<HealEmptyMessage>()
-            .add_systems(
-                PostStartup,
-                (attach_player_combat_components, attach_dummy_boss_combat),
-            )
+            .add_systems(PostStartup, attach_player_combat_components)
             .add_systems(
                 FixedUpdate,
                 tick_hitstop_system
@@ -403,38 +400,6 @@ fn attach_player_combat_components(
             Collider::capsule(0.46, 1.05),
             Sensor,
             CollisionLayers::new(GameLayer::PlayerHurtbox, LayerMask::ALL),
-            Transform::IDENTITY,
-        ));
-    });
-}
-
-/// Attaches combat vitals and a boss sensor hurtbox to [`DummyBossAnchor`] if present.
-fn attach_dummy_boss_combat(
-    mut commands: Commands,
-    cfg: Res<CombatConfig>,
-    boss_q: Query<Entity, (With<DummyBossAnchor>, Without<Health>)>,
-) {
-    let Ok(boss) = boss_q.single() else {
-        return;
-    };
-
-    commands.entity(boss).insert((
-        CombatantRole::Boss,
-        DamageMultiplier::default(),
-        ActionState::Locomotion,
-        Health::new(cfg.boss_max_hp),
-        Poise::new(cfg.boss_max_poise, cfg.boss_poise_reset_s),
-        ActiveSwingTracker::default(),
-        HitReaction::default(),
-    ));
-
-    commands.entity(boss).with_children(|parent| {
-        parent.spawn((
-            Name::new("BossHurtbox"),
-            HurtboxOf(boss),
-            Collider::capsule(0.74, 1.65),
-            Sensor,
-            CollisionLayers::new(GameLayer::BossHurtbox, LayerMask::ALL),
             Transform::IDENTITY,
         ));
     });
