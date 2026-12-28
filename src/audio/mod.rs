@@ -14,13 +14,14 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use tracing::{info, warn};
 
 use crate::boss::{BossPhaseTransitionMessage, BossVaelor};
+use crate::combat::combatant::CombatantKind;
 use crate::combat::damage::{
     DamageAppliedMessage, HealAppliedMessage, ParrySuccessMessage, RiposteImpactMessage,
     RipostePulloutMessage, StaggeredMessage,
 };
 use crate::combat::state::{
     ActionState, AttackId, BossCutsceneBeat, BossCutsceneBeatMessage, BossCutsceneState,
-    BossCutsceneSwordMessage, CombatantRole, CutsceneSwordEvent, PHASE3_CUTSCENE_DURATION_S,
+    BossCutsceneSwordMessage, CutsceneSwordEvent, PHASE3_CUTSCENE_DURATION_S,
 };
 use crate::combat::{
     DodgeStartedMessage, FlameIgnitionMessage, HealEmptyMessage, ParryStartedMessage,
@@ -1019,7 +1020,7 @@ fn play_combat_sfx_system(
 
     for ev in events.flame_ignite.read() {
         play_sfx(&mut commands, CombatSfxClip::FlameChargeIgnite, 0.90);
-        if matches!(ev.role, CombatantRole::Boss) {
+        if matches!(ev.kind, CombatantKind::Boss) {
             if boss_phase >= 3 {
                 play_sfx(
                     &mut commands,
@@ -1035,7 +1036,7 @@ fn play_combat_sfx_system(
     }
 
     for ev in events.swing_start.read() {
-        if matches!(ev.role, CombatantRole::Boss) {
+        if matches!(ev.kind, CombatantKind::Boss) {
             if matches!(
                 ev.move_id,
                 AttackId::OverheadSlam
@@ -1067,11 +1068,11 @@ fn play_combat_sfx_system(
     }
 
     for ev in events.swing_release.read() {
-        match ev.role {
-            CombatantRole::Player => {
+        match ev.kind {
+            CombatantKind::Player | CombatantKind::Minion => {
                 play_sfx(&mut commands, CombatSfxClip::PlayerSwing, 0.60);
             }
-            CombatantRole::Boss => {
+            CombatantKind::Boss => {
                 let (whoosh_clip, whoosh_vol) = match ev.move_id {
                     AttackId::LungingThrust | AttackId::FeintBackhopThrust => {
                         (CombatSfxClip::BossThrustWhoosh, 0.78)
@@ -1176,7 +1177,7 @@ fn play_combat_sfx_system(
         vocal.hit_variant_idx = vocal.hit_variant_idx.wrapping_add(1);
         let (clip, vol) = if ev.damage >= 280.0 {
             (CombatSfxClip::HeavyCleaveSlam(idx), 0.90)
-        } else if matches!(ev.defender_role, CombatantRole::Boss) {
+        } else if matches!(ev.defender_kind, CombatantKind::Boss) {
             (CombatSfxClip::PlayerAxeSlashHit(idx), 0.86)
         } else {
             (CombatSfxClip::BossSwordSlashHit(idx), 0.88)
@@ -1189,7 +1190,7 @@ fn play_combat_sfx_system(
     }
 
     for ev in events.staggered.read() {
-        if matches!(ev.role, CombatantRole::Boss) && now - vocal.last_pain_time_s >= 0.30 {
+        if matches!(ev.kind, CombatantKind::Boss) && now - vocal.last_pain_time_s >= 0.30 {
             play_sfx(&mut commands, CombatSfxClip::BossPain(vocal.pain_idx), 0.88);
             vocal.pain_idx = vocal.pain_idx.wrapping_add(1);
             vocal.last_pain_time_s = now;

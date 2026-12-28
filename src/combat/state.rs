@@ -985,14 +985,14 @@ impl MoveTable {
         let path = path.as_ref();
         match fs::read_to_string(path) {
             Ok(raw) => match ron::from_str::<Self>(&raw) {
-                Ok(table) => {
+                Ok(overrides) => {
                     info!(
                         target: "ashbound::assets",
                         path = %path.display(),
-                        count = table.moves.len(),
+                        count = overrides.moves.len(),
                         "Loaded MoveTable from RON"
                     );
-                    table
+                    Self::default().with_overrides(overrides)
                 }
                 Err(err) => {
                     warn!(
@@ -1015,28 +1015,27 @@ impl MoveTable {
         }
     }
 
+    /// Layers `overrides` on top of `self`, so a RON file that predates (or omits) a move keeps
+    /// the compiled definition instead of panicking the first time that move is used.
+    pub fn with_overrides(mut self, overrides: Self) -> Self {
+        for id in self.moves.keys() {
+            if !overrides.moves.contains_key(id) {
+                warn!(
+                    target: "ashbound::assets",
+                    move_id = id.as_str(),
+                    "MoveTable RON has no entry for move; using compiled default"
+                );
+            }
+        }
+        self.moves.extend(overrides.moves);
+        self
+    }
+
     /// Returns the frame-data definition for `id`; panics only if a variant is missing from the table.
     pub fn get(&self, id: AttackId) -> &AttackDef {
         self.moves
             .get(&id)
             .expect("MoveTable must contain every AttackId variant")
-    }
-}
-
-/// Identifies combatant affiliation for hitboxes, damage routing, and telemetry.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CombatantRole {
-    Player,
-    Boss,
-}
-
-impl CombatantRole {
-    /// Returns the display/telemetry actor name (`"Player"` or `"Vaelor"`).
-    pub fn actor_name(self) -> &'static str {
-        match self {
-            Self::Player => "Player",
-            Self::Boss => "Vaelor",
-        }
     }
 }
 

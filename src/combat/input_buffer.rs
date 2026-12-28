@@ -2,7 +2,8 @@ use bevy::prelude::*;
 use tracing::trace;
 
 use crate::combat::CameraBasis;
-use crate::combat::state::{BossCutsceneState, CombatConfig, CombatantRole, NearMissTracker};
+use crate::combat::combatant::Combatant;
+use crate::combat::state::{BossCutsceneState, CombatConfig, NearMissTracker};
 use crate::input::PlayerInputState;
 use crate::player::{Player, compute_camera_relative_move};
 use crate::telemetry::{CombatFlightRecorder, CombatLogEvent, FixedTickCounter};
@@ -103,13 +104,13 @@ pub fn buffer_player_inputs_system(
     ctx: InputBufferContext,
     mut input: ResMut<PlayerInputState>,
     mut recorder: ResMut<CombatFlightRecorder>,
-    mut player_q: Query<(&mut InputBuffer, &mut NearMissTracker, &CombatantRole), With<Player>>,
+    mut player_q: Query<(&mut InputBuffer, &mut NearMissTracker, &Combatant), With<Player>>,
 ) {
     let dt = ctx.time.delta_secs();
     let tick = &ctx.tick;
     let cfg = &ctx.cfg;
     let basis = &ctx.basis;
-    let Ok((mut buffer, mut near_miss, role)) = player_q.single_mut() else {
+    let Ok((mut buffer, mut near_miss, combatant)) = player_q.single_mut() else {
         input.consume_combat_latches();
         return;
     };
@@ -131,7 +132,7 @@ pub fn buffer_player_inputs_system(
             tick.tick,
             tick.time_s,
             CombatLogEvent::InputExpired {
-                actor: role.actor_name().to_string(),
+                actor: combatant.name.to_string(),
                 action: expired.as_str().to_string(),
             },
         );
@@ -168,7 +169,7 @@ pub fn buffer_player_inputs_system(
             tick.tick,
             tick.time_s,
             CombatLogEvent::InputBuffered {
-                actor: role.actor_name().to_string(),
+                actor: combatant.name.to_string(),
                 action: action.as_str().to_string(),
                 ttl_s: cfg.input_buffer_ttl_s,
             },

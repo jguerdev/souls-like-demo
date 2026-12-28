@@ -1,11 +1,14 @@
+use std::borrow::Cow;
+
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use tracing::{debug, info};
 
+use crate::combat::combatant::{CombatTraits, Combatant, CombatantKind};
 use crate::combat::hitbox::{ActiveSwingTracker, HitAttemptMessage};
 use crate::combat::state::{
-    ActionState, AttackId, BossCutsceneState, CombatConfig, CombatantRole, HitReaction,
-    HitstopState, MoveTable, NearMissTracker,
+    ActionState, AttackId, BossCutsceneState, CombatConfig, HitReaction, HitstopState, MoveTable,
+    NearMissTracker,
 };
 use crate::combat::vitals::{HealingFlask, Health, Poise};
 use crate::telemetry::{CombatFlightRecorder, CombatLogEvent, FixedTickCounter};
@@ -15,7 +18,7 @@ use crate::telemetry::{CombatFlightRecorder, CombatLogEvent, FixedTickCounter};
 pub struct DamageAppliedMessage {
     pub attacker: Entity,
     pub defender: Entity,
-    pub defender_role: CombatantRole,
+    pub defender_kind: CombatantKind,
     pub move_id: AttackId,
     pub damage: f32,
     pub poise_damage: f32,
@@ -73,14 +76,15 @@ pub struct HealAppliedMessage {
 #[derive(Message, Debug, Clone)]
 pub struct StaggeredMessage {
     pub entity: Entity,
-    pub role: CombatantRole,
+    pub kind: CombatantKind,
     pub riposte_vulnerable: bool,
     pub position: Vec3,
 }
 
 /// Query tuple for combatants participating in [`damage_resolve_system`].
 type CombatantDamageQuery<'a> = (
-    &'a CombatantRole,
+    &'a Combatant,
+    &'a CombatTraits,
     &'a Transform,
     &'a mut ActionState,
     &'a mut Health,
@@ -140,15 +144,15 @@ pub fn damage_resolve_system(
     for attempt in hit_reader.read() {
         let attacker_name = combatants
             .get(attempt.attacker)
-            .map(|(r, ..)| r.actor_name())
-            .unwrap_or("Unknown");
+            .map(|(c, ..)| c.name.clone())
+            .unwrap_or(Cow::Borrowed("Unknown"));
 
         /// Per-attempt defender resolution before mutably updating the attacker on parry.
         enum Resolution {
             Ignored,
             Evaded,
             Parried {
-                defender_name: &'static str,
+                defender_name: Cow<'static, str>,
                 parry_elapsed: f32,
             },
             Damaged,
@@ -156,7 +160,8 @@ pub fn damage_resolve_system(
 
         let resolution = {
             let Ok((
-                def_role,
+                def_id,
+                def_traits,
                 def_tf,
                 mut def_state,
                 mut def_hp,
@@ -182,8 +187,8 @@ pub fn damage_resolve_system(
                 debug!(
                     target: "ashbound::damage",
                     tick = tick.tick,
-                    defender = def_role.actor_name(),
-                    attacker = attacker_name,
+                    defender = %def_id.name,
+                    attacker = %attacker_name,
                     move_id = attempt.move_id.as_str(),
                     remaining_iframe_ms = format_args!("{rem_ms:.1}"),
                     "Attack evaded via i-frames"
@@ -192,7 +197,7 @@ pub fn damage_resolve_system(
                     tick.tick,
                     tick.time_s,
                     CombatLogEvent::DodgeEvade {
-                        defender: def_role.actor_name().to_string(),
+                        defender: def_id.name.to_string(),
                         attacker: attacker_name.to_string(),
                         move_id: attempt.move_id.as_str().to_string(),
                         remaining_iframe_ms: rem_ms,
@@ -212,7 +217,7 @@ pub fn damage_resolve_system(
                     _ => 0.0,
                 };
                 Resolution::Parried {
-                    defender_name: def_role.actor_name(),
+                    defender_name: def_id.name.clone(),
                     parry_elapsed,
                 }
             } else {
@@ -222,7 +227,7 @@ pub fn damage_resolve_system(
                     debug!(
                         target: "ashbound::damage",
                         tick = tick.tick,
-                        defender = def_role.actor_name(),
+                        defender = %def_id.name,
                         move_id = attempt.move_id.as_str(),
                         reason = %reason,
                         delta_ms = format_args!("{delta_ms:.1}"),
@@ -232,7 +237,7 @@ pub fn damage_resolve_system(
                         tick.tick,
                         tick.time_s,
                         CombatLogEvent::NearMissDiagnostic {
-                            defender: def_role.actor_name().to_string(),
+                            defender: def_id.name.to_string(),
                             attacker: attacker_name.to_string(),
                             move_id: attempt.move_id.as_str().to_string(),
                             reason,
@@ -248,8 +253,8 @@ pub fn damage_resolve_system(
                 debug!(
                     target: "ashbound::damage",
                     tick = tick.tick,
-                    attacker = attacker_name,
-                    defender = def_role.actor_name(),
+                    attacker = %attacker_name,
+                    defender = %def_id.name,
                     move_id = attempt.move_id.as_str(),
                     damage = attempt.damage,
                     hp_before,
@@ -262,7 +267,7 @@ pub fn damage_resolve_system(
                     tick.time_s,
                     CombatLogEvent::DamageApplied {
                         attacker: attacker_name.to_string(),
-                        defender: def_role.actor_name().to_string(),
+                        defender: def_id.name.to_string(),
                         move_id: attempt.move_id.as_str().to_string(),
                         hp_before,
                         hp_after,
@@ -275,7 +280,7 @@ pub fn damage_resolve_system(
                 damage_writer.write(DamageAppliedMessage {
                     attacker: attempt.attacker,
                     defender: attempt.defender,
-                    defender_role: *def_role,
+                    defender_kind: def_id.kind,
                     move_id: attempt.move_id,
                     damage: attempt.damage,
                     poise_damage: attempt.poise_damage,
@@ -287,7 +292,6 @@ pub fn damage_resolve_system(
                 hitstop.trigger(cfg.hitstop_normal_s);
 
                 let prev_label = def_state.label();
-                let is_boss = matches!(*def_role, CombatantRole::Boss);
                 let has_hyper = def_state.has_hyper_armor(moves);
                 let is_heavy_hit = attempt.damage >= 240.0 || attempt.poise_damage >= 45.0;
                 let flat_dir =
@@ -296,7 +300,7 @@ pub fn damage_resolve_system(
                 if !fatal && let Some(ref mut react) = hit_reaction_opt {
                     let (react_dur, intensity) = if poise_broke && !has_hyper {
                         (0.45, 1.25)
-                    } else if is_boss {
+                    } else if def_traits.super_armor {
                         // True Dark Souls boss super-armor: armor visibly registers impact
                         // without interrupting Vaelor's AI, movement, or swing timers.
                         (0.22, if is_heavy_hit { 0.44 } else { 0.30 })
@@ -320,13 +324,13 @@ pub fn damage_resolve_system(
                         tick.tick,
                         tick.time_s,
                         CombatLogEvent::StateTransition {
-                            actor: def_role.actor_name().to_string(),
+                            actor: def_id.name.to_string(),
                             from: prev_label,
                             to: def_state.label(),
                         },
                     );
                 } else if let ActionState::Heal { elapsed, applied } = *def_state {
-                    let dur = cfg.poise_stagger_player_s;
+                    let dur = def_traits.poise_stagger_s;
                     *def_state = ActionState::Staggered {
                         remaining: dur,
                         total: dur,
@@ -336,7 +340,7 @@ pub fn damage_resolve_system(
                     info!(
                         target: "ashbound::combat",
                         tick = tick.tick,
-                        actor = def_role.actor_name(),
+                        actor = %def_id.name,
                         elapsed_s = format_args!("{elapsed:.3}"),
                         charge_preserved = !applied,
                         "Healing Flask drink interrupted by hit"
@@ -345,7 +349,7 @@ pub fn damage_resolve_system(
                         tick.tick,
                         tick.time_s,
                         CombatLogEvent::HealInterrupted {
-                            actor: def_role.actor_name().to_string(),
+                            actor: def_id.name.to_string(),
                             elapsed_s: elapsed,
                             charge_preserved: !applied,
                         },
@@ -354,38 +358,35 @@ pub fn damage_resolve_system(
                         tick.tick,
                         tick.time_s,
                         CombatLogEvent::StateTransition {
-                            actor: def_role.actor_name().to_string(),
+                            actor: def_id.name.to_string(),
                             from: prev_label,
                             to: def_state.label(),
                         },
                     );
                 } else if poise_broke && !has_hyper {
-                    let dur = if is_boss {
-                        cfg.poise_stagger_boss_s
-                    } else {
-                        cfg.poise_stagger_player_s
-                    };
+                    let dur = def_traits.poise_stagger_s;
+                    let riposte_vulnerable = def_traits.riposte_on_poise_break;
                     def_poise.reset();
                     *def_state = ActionState::Staggered {
                         remaining: dur,
                         total: dur,
-                        riposte_vulnerable: is_boss,
+                        riposte_vulnerable,
                     };
                     def_swing.reset();
                     info!(
                         target: "ashbound::damage",
                         tick = tick.tick,
-                        actor = def_role.actor_name(),
+                        actor = %def_id.name,
                         duration_s = dur,
-                        riposte_vulnerable = is_boss,
+                        riposte_vulnerable,
                         "Poise broken -> Staggered"
                     );
                     recorder.record(
                         tick.tick,
                         tick.time_s,
                         CombatLogEvent::Staggered {
-                            actor: def_role.actor_name().to_string(),
-                            riposte_vulnerable: is_boss,
+                            actor: def_id.name.to_string(),
+                            riposte_vulnerable,
                             duration_s: dur,
                         },
                     );
@@ -393,25 +394,25 @@ pub fn damage_resolve_system(
                         tick.tick,
                         tick.time_s,
                         CombatLogEvent::StateTransition {
-                            actor: def_role.actor_name().to_string(),
+                            actor: def_id.name.to_string(),
                             from: prev_label,
                             to: def_state.label(),
                         },
                     );
                     stagger_writer.write(StaggeredMessage {
                         entity: attempt.defender,
-                        role: *def_role,
-                        riposte_vulnerable: is_boss,
+                        kind: def_id.kind,
+                        riposte_vulnerable,
                         position: def_tf.translation,
                     });
-                } else if !is_boss
+                } else if !def_traits.super_armor
                     && !has_hyper
                     && !matches!(*def_state, ActionState::Staggered { .. })
                 {
                     let (dur, knockback_speed) = if is_heavy_hit {
-                        (cfg.hitstun_player_heavy_s, 5.4)
+                        (def_traits.hitstun_heavy_s, 5.4)
                     } else {
-                        (cfg.hitstun_player_light_s, 3.8)
+                        (def_traits.hitstun_light_s, 3.8)
                     };
                     *def_state = ActionState::HitStun {
                         remaining: dur,
@@ -423,7 +424,7 @@ pub fn damage_resolve_system(
                     debug!(
                         target: "ashbound::damage",
                         tick = tick.tick,
-                        actor = def_role.actor_name(),
+                        actor = %def_id.name,
                         duration_s = dur,
                         knockback_speed,
                         "Hitstun applied"
@@ -432,7 +433,7 @@ pub fn damage_resolve_system(
                         tick.tick,
                         tick.time_s,
                         CombatLogEvent::StateTransition {
-                            actor: def_role.actor_name().to_string(),
+                            actor: def_id.name.to_string(),
                             from: prev_label,
                             to: def_state.label(),
                         },
@@ -451,8 +452,8 @@ pub fn damage_resolve_system(
             info!(
                 target: "ashbound::damage",
                 tick = tick.tick,
-                defender = defender_name,
-                attacker = attacker_name,
+                defender = %defender_name,
+                attacker = %attacker_name,
                 move_id = attempt.move_id.as_str(),
                 parry_elapsed_s = format_args!("{parry_elapsed:.3}"),
                 "PARRY SUCCESS!"
@@ -476,8 +477,18 @@ pub fn damage_resolve_system(
             });
             hitstop.trigger(cfg.hitstop_heavy_s);
 
-            if let Ok((att_role, att_tf, mut att_state, _, _, mut att_swing, _, mut att_react, _)) =
-                combatants.get_mut(attempt.attacker)
+            if let Ok((
+                att_id,
+                _,
+                att_tf,
+                mut att_state,
+                _,
+                _,
+                mut att_swing,
+                _,
+                mut att_react,
+                _,
+            )) = combatants.get_mut(attempt.attacker)
             {
                 if let Some(ref mut react) = att_react {
                     react.trigger(-attempt.attack_dir, att_tf.rotation, 0.45, 1.30);
@@ -494,7 +505,7 @@ pub fn damage_resolve_system(
                     tick.tick,
                     tick.time_s,
                     CombatLogEvent::Staggered {
-                        actor: att_role.actor_name().to_string(),
+                        actor: att_id.name.to_string(),
                         riposte_vulnerable: true,
                         duration_s: dur,
                     },
@@ -503,14 +514,14 @@ pub fn damage_resolve_system(
                     tick.tick,
                     tick.time_s,
                     CombatLogEvent::StateTransition {
-                        actor: att_role.actor_name().to_string(),
+                        actor: att_id.name.to_string(),
                         from: prev,
                         to: att_state.label(),
                     },
                 );
                 stagger_writer.write(StaggeredMessage {
                     entity: attempt.attacker,
-                    role: *att_role,
+                    kind: att_id.kind,
                     riposte_vulnerable: true,
                     position: att_tf.translation,
                 });

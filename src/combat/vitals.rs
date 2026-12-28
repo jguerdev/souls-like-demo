@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 
-use crate::combat::state::{ActionState, CombatConfig, CombatantRole};
+use crate::combat::combatant::Combatant;
+use crate::combat::state::{ActionState, CombatConfig};
 use crate::input::PlayerInputState;
 use crate::player::Player;
 use crate::telemetry::{CombatFlightRecorder, CombatLogEvent, FixedTickCounter};
@@ -198,7 +199,7 @@ impl HealingFlask {
 
 /// Query tuple used by [`vitals_tick_system`] to update all combatant vitals.
 type VitalsTickQuery<'a> = (
-    &'a CombatantRole,
+    &'a Combatant,
     &'a ActionState,
     &'a mut Health,
     Option<&'a mut Stamina>,
@@ -218,7 +219,7 @@ pub fn vitals_tick_system(
 ) {
     let dt = time.delta_secs();
 
-    for (role, state, mut health, stamina_opt, mut poise, is_player) in &mut q {
+    for (combatant, state, mut health, stamina_opt, mut poise, is_player) in &mut q {
         if health.trailing > health.current {
             if health.trailing_delay > 0.0 {
                 health.trailing_delay = (health.trailing_delay - dt).max(0.0);
@@ -258,7 +259,7 @@ pub fn vitals_tick_system(
                         tick.tick,
                         tick.time_s,
                         CombatLogEvent::StaminaChanged {
-                            actor: role.actor_name().to_string(),
+                            actor: combatant.name.to_string(),
                             current: stamina.current,
                             max: stamina.max,
                             exhausted: true,

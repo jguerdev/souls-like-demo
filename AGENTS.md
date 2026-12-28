@@ -39,7 +39,7 @@ Many LLMs were pre-trained on older Bevy `0.13–0.16` patterns that **do not co
    - In headless tests (`MinimalPlugins`), either attach `LogPlugin` once or guard subscriber init with `let _ = tracing_subscriber::fmt::try_init();`.
 5. **Avian3D `0.8.0` Physics & Hitboxes:**
    - Global contact events in Avian3D require opt-in `CollisionEventsEnabled`.
-   - For melee weapon swings and camera spring-arm collision, prefer **`SpatialQuery`** (`shape_intersections` / `cast_shape`) filtered by explicit **`CollisionLayers`** (`World`, `PlayerBody`, `BossBody`, `PlayerHurtbox`, `BossHurtbox`).
+   - For melee weapon swings and camera spring-arm collision, prefer **`SpatialQuery`** (`shape_intersections` / `cast_shape`) filtered by explicit **`CollisionLayers`** (`World`, `PlayerBody`, `EnemyBody`, `PlayerHurtbox`, `EnemyHurtbox`).
    - Every melee swing **must** track hit entities in `ActiveSwingTracker { already_hit: HashSet<Entity> }`, cleared whenever a new attack starts or combo step advances, guaranteeing at most 1 hit per swing per target.
 
 ---
