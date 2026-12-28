@@ -7,6 +7,7 @@
 // ramps:       sloped slabs whose walkable surface runs from `from` to `to`.
 // gates:       closed by the boss encounter; `at` is the collider center. `fog` is the veil (width, height).
 // checkpoints: touching one saves progress, heals, and refills flasks; `spawn` is where feet land.
+// enemies:     `kind` is a key in assets/config/enemies.ron; yaw 0 faces north, 180 faces south.
 (
     start: "threshold",
     blocks: [
@@ -34,5 +35,8 @@
     checkpoints: [
         (id: "threshold", name: "Warden's Threshold", at: (-1.9, 0.0, 25.4), spawn: (0.0, 0.0, 28.5)),
         (id: "beyond", name: "Beyond the Apse", at: (1.9, 0.0, -31.2), spawn: (0.0, 0.0, -28.0)),
+    ],
+    enemies: [
+        (kind: "hollow_soldier", at: (-2.0, 0.0, -32.0), yaw_deg: 180.0),
     ],
 )

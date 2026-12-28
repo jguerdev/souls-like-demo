@@ -2,7 +2,9 @@
 //! body, hit-reaction timing, and committing to an attack. Enemy-specific modules only decide
 //! *what* to do; this module owns *how* it is carried out.
 
+pub mod archetype;
 pub mod attack;
+pub mod mob;
 pub mod reaction;
 
 use avian3d::prelude::*;
@@ -10,8 +12,13 @@ use bevy::prelude::*;
 
 use crate::combat::state::ActionState;
 use crate::combat::{GameLayer, not_in_hitstop};
+use crate::enemy::archetype::{ENEMIES_PATH, EnemyTable};
+use crate::enemy::mob::{
+    mob_ai_system, recover_lost_mobs_system, reset_mobs_system, spawn_level_mobs,
+};
 use crate::player::lerp_angle;
 use crate::telemetry::SimSet;
+use crate::world::WorldResetSet;
 use crate::world::ground::{CharacterMover, GroundState, MoverBody};
 
 /// Kinematic body steered by an enemy brain. Brains write `desired_velocity`, `facing_yaw`, and
@@ -67,16 +74,31 @@ pub struct EnemyPlugin;
 
 impl Plugin for EnemyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            FixedUpdate,
-            enemy_movement_system
-                .in_set(SimSet::Movement)
-                .run_if(not_in_hitstop),
-        )
-        .add_systems(
-            FixedUpdate,
-            sync_corpse_collision_system.in_set(SimSet::Vitals),
-        );
+        app.insert_resource(EnemyTable::load_or_embedded(ENEMIES_PATH))
+            .add_systems(Startup, spawn_level_mobs)
+            .add_systems(
+                FixedUpdate,
+                reset_mobs_system
+                    .in_set(SimSet::TickAdvance)
+                    .after(WorldResetSet),
+            )
+            .add_systems(
+                FixedUpdate,
+                (mob_ai_system, recover_lost_mobs_system)
+                    .chain()
+                    .in_set(SimSet::BossAi)
+                    .run_if(not_in_hitstop),
+            )
+            .add_systems(
+                FixedUpdate,
+                enemy_movement_system
+                    .in_set(SimSet::Movement)
+                    .run_if(not_in_hitstop),
+            )
+            .add_systems(
+                FixedUpdate,
+                sync_corpse_collision_system.in_set(SimSet::Vitals),
+            );
     }
 }
 
