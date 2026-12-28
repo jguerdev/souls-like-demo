@@ -226,7 +226,7 @@ fn spawn_arena_colliders(mut commands: Commands) {
         GameLayer::World,
         [
             GameLayer::PlayerBody,
-            GameLayer::BossBody,
+            GameLayer::EnemyBody,
             GameLayer::Default,
         ],
     );

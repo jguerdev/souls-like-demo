@@ -147,7 +147,7 @@ impl Plugin for BossPlugin {
 }
 
 /// Spawns *Vaelor, the Ashbound Warden* with kinematic capsule, lock-on target, vitals,
-/// and child `BossHurtbox` sensor.
+/// and child `EnemyHurtbox` sensor.
 fn spawn_vaelor_entity(
     mut commands: Commands,
     cfg: Res<CombatConfig>,
@@ -174,7 +174,7 @@ fn spawn_vaelor_entity(
         }
     }
     let body_layers = CollisionLayers::new(
-        GameLayer::BossBody,
+        GameLayer::EnemyBody,
         [GameLayer::World, GameLayer::PlayerBody],
     );
 
@@ -204,7 +204,7 @@ fn spawn_vaelor_entity(
             HurtboxOf(entity),
             Collider::capsule(0.76, 1.65),
             Sensor,
-            CollisionLayers::new(GameLayer::BossHurtbox, LayerMask::ALL),
+            CollisionLayers::new(GameLayer::EnemyHurtbox, LayerMask::ALL),
             Transform::IDENTITY,
         ));
     });

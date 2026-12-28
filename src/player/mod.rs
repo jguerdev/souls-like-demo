@@ -100,7 +100,7 @@ fn spawn_player_entity(mut commands: Commands) {
     let loco = PlayerLocomotion::default();
     let body_layers = CollisionLayers::new(
         GameLayer::PlayerBody,
-        [GameLayer::World, GameLayer::BossBody],
+        [GameLayer::World, GameLayer::EnemyBody],
     );
 
     commands.spawn((
@@ -150,7 +150,7 @@ fn player_move_and_slide_system(
         Vec3::ZERO
     };
 
-    let filter = SpatialQueryFilter::from_mask([GameLayer::World, GameLayer::BossBody])
+    let filter = SpatialQueryFilter::from_mask([GameLayer::World, GameLayer::EnemyBody])
         .with_excluded_entities([entity]);
 
     let config = MoveAndSlideConfig {

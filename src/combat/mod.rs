@@ -37,12 +37,12 @@ pub enum GameLayer {
     World,
     /// Player kinematic movement capsule.
     PlayerBody,
-    /// Boss kinematic movement capsule.
-    BossBody,
+    /// Enemy (boss or mob) kinematic movement capsule.
+    EnemyBody,
     /// Player combat hurtbox sensor.
     PlayerHurtbox,
-    /// Boss combat hurtbox sensor.
-    BossHurtbox,
+    /// Enemy (boss or mob) combat hurtbox sensor.
+    EnemyHurtbox,
 }
 
 /// Marks an entity as a valid Souls-style Lock-On target.

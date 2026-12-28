@@ -289,7 +289,7 @@ pub fn hitbox_detection_system(
         }
 
         let target_layer = match role {
-            CombatantRole::Player => GameLayer::BossHurtbox,
+            CombatantRole::Player => GameLayer::EnemyHurtbox,
             CombatantRole::Boss => GameLayer::PlayerHurtbox,
         };
         let filter = SpatialQueryFilter::from_mask([target_layer]);
