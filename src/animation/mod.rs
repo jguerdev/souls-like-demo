@@ -125,7 +125,7 @@ fn sync_locomotion_anim_states(
     basis: Option<Res<CameraBasis>>,
     missing_q: MissingLocomotionQuery,
     player_pos_q: Query<&Transform, (With<Player>, Without<BossVaelor>)>,
-    boss_pos_q: Query<&Transform, (With<BossVaelor>, Without<Player>)>,
+    enemy_pos_q: Query<&Transform, (With<EnemyBody>, Without<Player>)>,
     mut loco_q: LocomotionUpdateQuery,
 ) {
     for entity in &missing_q {
@@ -135,9 +135,11 @@ fn sync_locomotion_anim_states(
     }
 
     let dt = time.delta_secs();
-    let locked_on = basis.as_deref().is_some_and(|b| b.locked_target.is_some());
     let player_pos = player_pos_q.single().ok().map(|t| t.translation);
-    let boss_pos = boss_pos_q.single().ok().map(|t| t.translation);
+    let locked_pos = basis
+        .and_then(|b| b.locked_target)
+        .and_then(|e| enemy_pos_q.get(e).ok())
+        .map(|t| t.translation);
 
     for (mut loco, tf, state, p_loco, b_loco, body, mob) in &mut loco_q {
         let is_boss = b_loco.is_some();
@@ -153,8 +155,8 @@ fn sync_locomotion_anim_states(
         let watching_player = is_boss || mob.is_some_and(|m| m.mode == MobMode::Chase);
         let look_target_pos = if watching_player {
             player_pos
-        } else if locked_on && p_loco.is_some() {
-            boss_pos
+        } else if p_loco.is_some() {
+            locked_pos
         } else {
             None
         };

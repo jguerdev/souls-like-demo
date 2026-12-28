@@ -48,6 +48,7 @@ GitHub Actions runs formatting, strict Clippy, tests, optional-feature checks, h
 | **Heavy Attack** | `Right Mouse Button` | `RT` / `R2` |
 | **Timed Parry (`0.07–0.28s`)** | `F` or `Tab` | `LT` / `L2` |
 | **Toggle Lock-On** | `Q` or `Middle Mouse` | `R3` (Right Stick Press) |
+| **Switch Lock-On Target** | Flick mouse left / right | Flick right stick left / right |
 | **Healing Flask (5 charges)** | `R` or `E` | `X` / `Square` |
 | **Rise Again (after death)** | `Enter` or `Space` | `A` / `Cross` or `Start` |
 | **Rematch (in the arena, after victory)** | `Enter` | `A` / `Cross` or `Start` |

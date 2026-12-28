@@ -1,3 +1,5 @@
+pub mod lock_on;
+
 use avian3d::prelude::*;
 use bevy::anti_alias::contrast_adaptive_sharpening::ContrastAdaptiveSharpening;
 use bevy::anti_alias::taa::TemporalAntiAliasing;
@@ -16,6 +18,7 @@ use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection, 
 use tracing::info;
 
 use crate::boss::BossVaelor;
+use crate::camera::lock_on::update_lock_on_target;
 use crate::combat::damage::{
     DamageAppliedMessage, ParrySuccessMessage, RiposteImpactMessage, RipostePulloutMessage,
 };
@@ -193,7 +196,7 @@ fn spawn_main_camera(mut commands: Commands, respawn: Res<RespawnPoint>) {
 
     commands.spawn((
         Name::new("MainCamera"),
-        Camera3d::default(),
+        (Camera3d::default(), SpatialListener::default()),
         CameraMainTextureUsages::default().with(TextureUsages::STORAGE_BINDING),
         DeferredPrepass,
         Hdr,
@@ -254,77 +257,6 @@ fn reset_camera_on_world_reset(
         desired_distance: rig.desired_distance,
         ..default()
     };
-}
-
-/// Acquires or releases the nearest [`LockOnTarget`] within [`LOCK_ON_ACQUIRE_RANGE`],
-/// automatically breaking lock beyond [`LOCK_ON_BREAK_RANGE`] or recentering if none is in range.
-fn update_lock_on_target(
-    cutscene: Option<Res<BossCutsceneState>>,
-    mut input: ResMut<PlayerInputState>,
-    player_q: Query<&Transform, With<Player>>,
-    targets_q: Query<(Entity, &Transform, &LockOnTarget)>,
-    mut cam_q: Query<&mut CameraRig>,
-) {
-    let (Ok(player_tf), Ok(mut rig)) = (player_q.single(), cam_q.single_mut()) else {
-        return;
-    };
-
-    if cutscene.as_deref().is_some_and(|c| c.active) {
-        rig.locked_target = None;
-        rig.yaw = 0.0;
-        rig.pitch = 0.24;
-        input.lock_on_just_pressed = false;
-        return;
-    }
-
-    if let Some(locked) = rig.locked_target {
-        match targets_q.get(locked) {
-            Ok((_, tf, _)) => {
-                if tf.translation.distance(player_tf.translation) > LOCK_ON_BREAK_RANGE {
-                    info!(target: "ashbound::camera", "Lock-on broken (target out of range)");
-                    rig.locked_target = None;
-                }
-            }
-            Err(_) => {
-                rig.locked_target = None;
-            }
-        }
-    }
-
-    if !input.lock_on_just_pressed {
-        return;
-    }
-
-    if rig.locked_target.is_some() {
-        rig.locked_target = None;
-        info!(target: "ashbound::camera", "Lock-on disengaged");
-        return;
-    }
-
-    let mut best: Option<(Entity, f32)> = None;
-    for (entity, tf, _) in &targets_q {
-        let dist = tf.translation.distance(player_tf.translation);
-        if dist <= LOCK_ON_ACQUIRE_RANGE && best.is_none_or(|(_, best_d)| dist < best_d) {
-            best = Some((entity, dist));
-        }
-    }
-
-    if let Some((entity, dist)) = best {
-        rig.locked_target = Some(entity);
-        info!(
-            target: "ashbound::camera",
-            target = ?entity,
-            distance_m = format_args!("{dist:.2}"),
-            "Lock-on acquired"
-        );
-    } else {
-        let forward = player_tf.forward().as_vec3();
-        rig.yaw = (-forward.x).atan2(-forward.z);
-        rig.pitch = 0.24;
-        info!(target: "ashbound::camera", "No lock-on target in range; recentered camera");
-    }
-
-    input.lock_on_just_pressed = false;
 }
 
 type CameraPlayerQuery<'w, 's> = Query<
