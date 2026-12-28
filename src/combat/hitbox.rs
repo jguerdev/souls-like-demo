@@ -11,6 +11,7 @@ use crate::combat::state::{
     ActionState, AttackDef, AttackId, DamageMultiplier, HitboxShape, MoveTable,
 };
 use crate::telemetry::{CombatFlightRecorder, CombatLogEvent, FixedTickCounter};
+use crate::world::ground::GroundState;
 
 /// Links a sensor hurtbox entity back to its owning combatant entity.
 #[derive(Component, Debug, Clone, Copy)]
@@ -194,6 +195,7 @@ type AttackerHitboxQuery<'a> = (
     &'a mut ActionState,
     &'a mut ActiveSwingTracker,
     Option<&'a DamageMultiplier>,
+    Option<&'a GroundState>,
 );
 
 /// Bundled message writers & telemetry for [`hitbox_detection_system`].
@@ -219,7 +221,8 @@ pub fn hitbox_detection_system(
     let recorder = &mut out.recorder;
     let hit_writer = &mut out.hit_writer;
     let release_writer = &mut out.release_writer;
-    for (attacker_entity, combatant, tf, mut state, mut tracker, dmg_mult) in &mut attackers {
+    for (attacker_entity, combatant, tf, mut state, mut tracker, dmg_mult, ground) in &mut attackers
+    {
         let ActionState::Attack {
             move_id,
             elapsed,
@@ -291,6 +294,8 @@ pub fn hitbox_detection_system(
 
         let target_layer = combatant.faction().target_hurtbox_layer();
         let filter = SpatialQueryFilter::from_mask([target_layer]);
+        // Hitbox heights are authored relative to the floor the attacker stands on.
+        let floor_y = ground.map_or(0.0, |g| g.floor_y);
         let mult = dmg_mult.map(|m| m.0).unwrap_or(1.0);
         let attack_dir = Vec3::new(tf.forward().x, 0.0, tf.forward().z).normalize_or_zero();
 
@@ -300,7 +305,11 @@ pub fn hitbox_detection_system(
             .clamp(0.0, 1.0);
             let (r_start, r_end) = move_id.shockwave_radius_range();
             let ring_radius = r_start + progress * (r_end - r_start);
-            let ring_center = Vec3::new(tf.translation.x, def.hitbox_height, tf.translation.z);
+            let ring_center = Vec3::new(
+                tf.translation.x,
+                floor_y + def.hitbox_height,
+                tf.translation.z,
+            );
             let query_shape = Collider::cylinder(ring_radius, 1.8);
 
             tracker.active_debug = Some(ActiveHitboxDebug {
@@ -343,7 +352,8 @@ pub fn hitbox_detection_system(
                 },
             );
         } else {
-            let (center, rot, half_extents) = melee_hitbox_pose(tf, def);
+            let (mut center, rot, half_extents) = melee_hitbox_pose(tf, def);
+            center.y += floor_y;
 
             tracker.active_debug = Some(ActiveHitboxDebug {
                 center,

@@ -29,6 +29,7 @@ use crate::combat::{CameraBasis, GameLayer, LockOnTarget};
 use crate::input::PlayerInputState;
 use crate::player::{PLAYER_SPAWN_POS, Player, lerp_angle};
 use crate::telemetry::RunConfig;
+use crate::world::ground::GroundState;
 
 /// Maximum range (meters) to acquire a Lock-On target.
 pub const LOCK_ON_ACQUIRE_RANGE: f32 = 24.0;
@@ -53,6 +54,8 @@ pub struct CameraRig {
     pub shoulder_offset_x: f32,
     pub locked_target: Option<Entity>,
     pub trauma: f32,
+    /// Smoothed height of the floor under the player, so stairs never jolt the view.
+    pub floor_y: f32,
 }
 
 impl Default for CameraRig {
@@ -66,6 +69,7 @@ impl Default for CameraRig {
             shoulder_offset_x: 0.42,
             locked_target: None,
             trauma: 0.0,
+            floor_y: 0.0,
         }
     }
 }
@@ -108,6 +112,16 @@ pub fn compute_spring_arm_distance(
     match hit_distance {
         Some(d) => (d - margin).clamp(min_distance, desired_distance),
         None => desired_distance,
+    }
+}
+
+/// Eases the camera's floor height toward `target`, snapping across teleport-sized jumps.
+pub fn follow_floor(current: f32, target: f32, dt: f32) -> f32 {
+    const SNAP_DISTANCE: f32 = 3.0;
+    if (target - current).abs() > SNAP_DISTANCE {
+        target
+    } else {
+        current + (target - current) * (12.0 * dt).min(1.0)
     }
 }
 
@@ -291,14 +305,22 @@ fn update_lock_on_target(
     input.lock_on_just_pressed = false;
 }
 
-type CameraPlayerQuery<'w, 's> =
-    Query<'w, 's, &'static Transform, (With<Player>, Without<CameraRig>, Without<BossVaelor>)>;
+type CameraPlayerQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static Transform, &'static GroundState),
+    (With<Player>, Without<CameraRig>, Without<BossVaelor>),
+>;
 type CameraBossQuery<'w, 's> =
     Query<'w, 's, &'static Transform, (With<BossVaelor>, Without<CameraRig>, Without<Player>)>;
 type CameraLockTargetsQuery<'w, 's> = Query<
     'w,
     's,
-    (&'static Transform, &'static LockOnTarget),
+    (
+        &'static Transform,
+        &'static LockOnTarget,
+        Option<&'static GroundState>,
+    ),
     (Without<CameraRig>, Without<Player>),
 >;
 
@@ -331,7 +353,8 @@ fn update_camera_rig(
     let time = &ctx.time;
     let config = ctx.config.as_deref();
     let cutscene = ctx.cutscene.as_deref();
-    let (Ok(player_tf), Ok((mut cam_tf, mut rig))) = (actors.player_q.single(), cam_q.single_mut())
+    let (Ok((player_tf, ground)), Ok((mut cam_tf, mut rig))) =
+        (actors.player_q.single(), cam_q.single_mut())
     else {
         return;
     };
@@ -441,18 +464,19 @@ fn update_camera_rig(
     }
 
     let dt = time.delta_secs().min(0.1);
+    rig.floor_y = follow_floor(rig.floor_y, ground.floor_y, dt);
     let pivot = Vec3::new(
         player_tf.translation.x,
-        rig.pivot_height,
+        rig.floor_y + rig.pivot_height,
         player_tf.translation.z,
     );
 
     let look_target = if let Some(target_entity) = rig.locked_target
-        && let Ok((target_tf, lock_info)) = actors.targets_q.get(target_entity)
+        && let Ok((target_tf, lock_info, target_ground)) = actors.targets_q.get(target_entity)
     {
         let aim_point = Vec3::new(
             target_tf.translation.x,
-            lock_info.lock_height,
+            target_ground.map_or(0.0, |g| g.floor_y) + lock_info.lock_height,
             target_tf.translation.z,
         );
         let (target_yaw, target_pitch) = compute_lock_on_yaw_pitch(pivot, aim_point);

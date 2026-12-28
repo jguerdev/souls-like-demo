@@ -5,19 +5,18 @@
 pub mod attack;
 pub mod reaction;
 
-use std::time::Duration;
-
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-use crate::arena::ARENA_RADIUS;
 use crate::combat::{GameLayer, not_in_hitstop};
 use crate::player::lerp_angle;
 use crate::telemetry::SimSet;
+use crate::world::ground::{CharacterMover, GroundState, MoverBody};
 
 /// Kinematic body steered by an enemy brain. Brains write `desired_velocity`, `facing_yaw`, and
 /// `vertical_offset`; [`enemy_movement_system`] turns them into collision-checked motion.
 #[derive(Component, Debug, Clone)]
+#[require(GroundState)]
 pub struct EnemyBody {
     pub facing_yaw: f32,
     /// Capsule-center height above the floor when standing.
@@ -76,55 +75,35 @@ impl Plugin for EnemyPlugin {
     }
 }
 
-/// Moves every enemy via Avian3D `MoveAndSlide` against world and player colliders, applies its
-/// scripted vertical offset, and clamps it inside the arena.
+/// Moves every enemy against world and player colliders, following the ground, then applies its
+/// scripted vertical offset.
 pub fn enemy_movement_system(
     time: Res<Time<Fixed>>,
-    move_and_slide: MoveAndSlide,
-    mut enemies: Query<(Entity, &mut Transform, &mut EnemyBody, &Collider)>,
+    mover: CharacterMover,
+    mut enemies: Query<(
+        Entity,
+        &mut Transform,
+        &mut EnemyBody,
+        &mut GroundState,
+        &Collider,
+    )>,
 ) {
     let dt = time.delta_secs();
-    let config = MoveAndSlideConfig {
-        skin_width: 0.02,
-        ..default()
-    };
-
-    for (entity, mut transform, mut body, collider) in &mut enemies {
-        let filter = SpatialQueryFilter::from_mask([GameLayer::World, GameLayer::PlayerBody])
-            .with_excluded_entities([entity]);
-
-        let output = move_and_slide.move_and_slide(
-            collider,
-            Vec3::new(
-                transform.translation.x,
-                body.center_y,
-                transform.translation.z,
-            ),
-            Quat::IDENTITY,
+    for (entity, mut transform, mut body, mut ground, collider) in &mut enemies {
+        let (position, velocity) = mover.step(
+            &MoverBody {
+                entity,
+                collider,
+                center_y: body.center_y,
+                blocked_by: GameLayer::PlayerBody,
+            },
+            &mut ground,
+            transform.translation,
             body.desired_velocity,
-            Duration::from_secs_f32(dt),
-            &config,
-            &filter,
-            |_| MoveAndSlideHitResponse::Accept,
+            dt,
         );
-
-        let mut next_pos = output.position;
-        next_pos.y = body.center_y + body.vertical_offset;
-
-        let max_r = ARENA_RADIUS - body.capsule_radius - 0.2;
-        let xz = Vec2::new(next_pos.x, next_pos.z);
-        if xz.length() > max_r {
-            let clamped = xz.normalize() * max_r;
-            next_pos.x = clamped.x;
-            next_pos.z = clamped.y;
-        }
-
-        transform.translation = next_pos;
+        transform.translation = position + Vec3::Y * body.vertical_offset;
         transform.rotation = Quat::from_rotation_y(body.facing_yaw);
-        body.velocity = Vec3::new(
-            output.projected_velocity.x,
-            0.0,
-            output.projected_velocity.z,
-        );
+        body.velocity = velocity;
     }
 }

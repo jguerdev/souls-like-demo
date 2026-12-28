@@ -199,6 +199,7 @@ pub(crate) fn spawn_battle_decal_pool(
 /// Parameters for placing a pooled persistent ground battle decal.
 pub(crate) struct DecalSpawnSpec {
     pub xz: Vec2,
+    pub floor_y: f32,
     pub yaw: f32,
     pub radius: f32,
     pub lifetime: f32,
@@ -216,8 +217,10 @@ pub(crate) fn emit_pooled_decal<F: QueryFilter>(
     if budget.max_active == 0 {
         return;
     }
-    // Clamp cleanly inside playable arena flagstones so decals never overhang the parapet chasm
-    let clamped_xz = if spec.xz.length() > ARENA_RADIUS - 1.2 {
+    // Keep decals off the sanctuary parapet, but leave the areas beyond it alone.
+    let dist = spec.xz.length();
+    let on_parapet = (ARENA_RADIUS - 1.2..ARENA_RADIUS + 1.2).contains(&dist);
+    let clamped_xz = if on_parapet {
         spec.xz.normalize_or_zero() * (ARENA_RADIUS - 1.2)
     } else {
         spec.xz
@@ -254,7 +257,7 @@ pub(crate) fn emit_pooled_decal<F: QueryFilter>(
         }
 
         // Tiny deterministic vertical stagger prevents Z-fighting between overlapping scars
-        let y = 0.013 + (d.slot_index % 16) as f32 * 0.0005;
+        let y = spec.floor_y + 0.013 + (d.slot_index % 16) as f32 * 0.0005;
         let diameter = (spec.radius * 2.0).clamp(0.45, 7.5);
         *tf = Transform::from_xyz(clamped_xz.x, y, clamped_xz.y)
             .with_rotation(Quat::from_rotation_y(spec.yaw) * Quat::from_rotation_x(-FRAC_PI_2))

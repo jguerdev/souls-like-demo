@@ -11,6 +11,7 @@ pub mod render;
 pub mod telemetry;
 pub mod ui;
 pub mod vfx;
+pub mod world;
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -32,6 +33,7 @@ use crate::ui::{
     default_user_settings_path, load_settings_from_path,
 };
 use crate::vfx::VfxPlugin;
+use crate::world::WorldPlugin;
 
 /// Headless simulation plugin bundle — contains all deterministic gameplay, Avian3D
 /// physics, arena colliders, player controller, combat core, Vaelor boss AI, and
@@ -44,6 +46,7 @@ impl Plugin for HeadlessSimPlugin {
             TelemetryPlugin,
             InputStatePlugin,
             ArenaPhysicsPlugin,
+            WorldPlugin,
             PlayerPhysicsPlugin,
             CombatCorePlugin,
             EnemyPlugin,

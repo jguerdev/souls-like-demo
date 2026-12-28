@@ -7,6 +7,8 @@ use tracing::info;
 
 use crate::arena::{SlashRibbonMaterial, SlashRibbonUniform, SoftParticleMaterial};
 use crate::camera::CameraRig;
+use crate::player::Player;
+use crate::world::ground::GroundState;
 
 /// Pre-allocated pool capacities sized for peak combat intensity (parry + riposte + Phase 3
 /// earth-shattering fire moves + continuous flaming sword + armor-rip debris + dust/blood puffs)
@@ -626,10 +628,28 @@ pub(crate) fn emit_pooled_flash_light<F: QueryFilter>(
     }
 }
 
+/// Height of the floor under the player. Fights always happen near the player, so pooled debris and
+/// decals use it as their resting height instead of probing the ground per particle.
+#[derive(Resource, Debug, Default, Clone, Copy)]
+pub(crate) struct VfxFloor(pub f32);
+
+/// Tracks the floor under the player for [`VfxFloor`].
+pub(crate) fn sync_vfx_floor(
+    mut floor: ResMut<VfxFloor>,
+    player_q: Query<&GroundState, With<Player>>,
+) {
+    if let Ok(ground) = player_q.single()
+        && floor.0 != ground.floor_y
+    {
+        floor.0 = ground.floor_y;
+    }
+}
+
 /// Integrates active ballistic sparks with floor bounce, velocity-stretched orientation,
 /// drag, scale decay, and zero-allocation pool recycling on expiry.
 pub(crate) fn update_spark_particles(
     time: Res<Time>,
+    floor: Res<VfxFloor>,
     mut q: Query<(&mut Transform, &mut SparkParticle, &mut Visibility)>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -652,8 +672,9 @@ pub(crate) fn update_spark_particles(
         let damp = (1.0 - p.drag * dt).max(0.1);
         p.velocity *= damp;
         tf.translation += p.velocity * dt;
-        if tf.translation.y < 0.03 {
-            tf.translation.y = 0.03;
+        let rest_y = floor.0 + 0.03;
+        if tf.translation.y < rest_y {
+            tf.translation.y = rest_y;
             p.velocity.y = -p.velocity.y * 0.35;
         }
         let speed = p.velocity.length();
@@ -965,6 +986,7 @@ pub(crate) fn update_erupting_rock_slabs(
 /// Integrates pooled spinning iron armor plate debris with gravity, stone bounce, and tumble friction.
 pub(crate) fn update_armor_shard_debris(
     time: Res<Time>,
+    floor: Res<VfxFloor>,
     mut q: Query<(&mut Transform, &mut ArmorPieceDebris, &mut Visibility)>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -983,8 +1005,9 @@ pub(crate) fn update_armor_shard_debris(
         }
         a.velocity.y -= 18.5 * dt;
         tf.translation += a.velocity * dt;
-        if tf.translation.y < 0.06 {
-            tf.translation.y = 0.06;
+        let rest_y = floor.0 + 0.06;
+        if tf.translation.y < rest_y {
+            tf.translation.y = rest_y;
             if a.velocity.y < -0.6 {
                 a.velocity.y = -a.velocity.y * 0.38;
                 a.velocity.x *= 0.68;
@@ -1069,6 +1092,7 @@ type CamRotNoPuff<'w, 's> =
 /// Integrates active pooled blood-mist and stone-dust impact puffs, keeping them camera-facing.
 pub(crate) fn update_impact_puffs(
     time: Res<Time>,
+    floor: Res<VfxFloor>,
     cam_q: CamRotNoPuff,
     mut q: Query<(&mut Transform, &mut ImpactPuff, &mut Visibility)>,
 ) {
@@ -1093,7 +1117,7 @@ pub(crate) fn update_impact_puffs(
         let drag = (1.0 - 2.6 * dt).max(0.2);
         p.velocity *= drag;
         tf.translation += p.velocity * dt;
-        tf.translation.y = tf.translation.y.max(0.12);
+        tf.translation.y = tf.translation.y.max(floor.0 + 0.12);
         let eased = 1.0 - (1.0 - u) * (1.0 - u);
         let shrink_tail = if u > 0.65 {
             1.0 - ((u - 0.65) / 0.35) * 0.45
