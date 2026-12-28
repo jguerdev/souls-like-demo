@@ -293,8 +293,9 @@ pub fn evaluate_combatant_pose_with_locomotion(
                 .clamp(0.0, 1.0);
                 let recovery = smoothstep(recovery_raw);
 
+                // Mob moves reuse the human swings, retimed by their own frame data.
                 match move_id {
-                    AttackId::Light1 => {
+                    AttackId::Light1 | AttackId::HollowSlash => {
                         let (
                             torso_yaw,
                             torso_pitch,
@@ -505,7 +506,7 @@ pub fn evaluate_combatant_pose_with_locomotion(
                             0.0,
                         );
                     }
-                    AttackId::Heavy1 => {
+                    AttackId::Heavy1 | AttackId::HollowOverhead => {
                         let slam_rec = heavy_recovery_curve(recovery_raw, 0.26);
                         let (arm_pitch, torso_pitch, elbow, dip, step_z, leg_spread) =
                             if elapsed < def.active_start {

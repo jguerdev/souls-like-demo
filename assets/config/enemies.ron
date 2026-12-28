@@ -1,0 +1,27 @@
+// Regular enemies. Spawn them from `enemies` in assets/levels/ashbound.ron by key.
+// Attack timing, damage, and hitboxes live in moves.ron.
+(
+    archetypes: {
+        "hollow_soldier": (
+            name: "Hollow Soldier",
+            max_hp: 260.0,
+            max_poise: 52.0,
+            poise_reset_s: 4.0,
+            super_armor: false,
+            riposte_on_poise_break: true,
+            poise_stagger_s: 1.6,
+            hitstun_light_s: 0.36,
+            hitstun_heavy_s: 0.55,
+            walk_speed: 1.7,
+            chase_speed: 3.7,
+            turn_rate: 5.0,
+            sight_range: 11.0,
+            sight_angle_deg: 140.0,
+            hearing_range: 3.2,
+            leash_range: 20.0,
+            attack_range: 2.0,
+            attack_cooldown_s: (0.7, 1.6),
+            attacks: [(HollowSlash, 3.0), (HollowOverhead, 1.0)],
+        ),
+    },
+)

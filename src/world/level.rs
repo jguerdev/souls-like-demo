@@ -30,6 +30,7 @@ pub struct LevelDef {
     pub ramps: Vec<RampDef>,
     pub gates: Vec<GateDef>,
     pub checkpoints: Vec<CheckpointDef>,
+    pub enemies: Vec<EnemySpawnDef>,
 }
 
 /// Look of a block. `Hidden` blocks only collide, because other art already covers them.
@@ -85,6 +86,15 @@ pub struct CheckpointDef {
     pub name: String,
     pub at: [f32; 3],
     pub spawn: [f32; 3],
+    #[serde(default)]
+    pub yaw_deg: f32,
+}
+
+/// A regular enemy guarding a spot. `kind` is a key in `assets/config/enemies.ron`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct EnemySpawnDef {
+    pub kind: String,
+    pub at: [f32; 3],
     #[serde(default)]
     pub yaw_deg: f32,
 }
