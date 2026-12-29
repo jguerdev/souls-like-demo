@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use bevy::audio::{
     AddAudioSource, AudioSink, AudioSinkPlayback, ChannelCount, Decodable, PlaybackMode, Sample,
-    SampleRate, Source, SpatialScale, Volume,
+    SampleRate, Source, SpatialAudioSink, SpatialScale, Volume,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -28,16 +28,24 @@ use crate::combat::{
     PrayerSpokenMessage, SwingReleaseMessage, SwingStartedMessage,
 };
 
+pub mod ambience;
 mod cutscene_music;
+pub mod recorded;
 pub use cutscene_music::{
     synth_phase3_cutscene_music, synth_sword_plant_stone, synth_sword_pull_ignite,
 };
+
+use recorded::{SFX_SOURCES, SfxSet, TakePicker, load_recorded_sfx};
 
 /// Optional external Phase 3 cutscene score; the procedural score is used when absent.
 pub const PHASE3_CUTSCENE_MUSIC_PATH: &str = "assets/audio/music/phase3_cutscene.wav";
 
 /// Nominal playback gain of the cutscene score (kept well under the spoken line).
 pub const CUTSCENE_MUSIC_BASE_VOLUME: f32 = 0.50;
+
+/// Applied to every sound, so that a hit, a scream, and a parry together stay below clipping even
+/// at full volume.
+pub const MIX_HEADROOM: f32 = 0.55;
 
 /// Marks the single live cutscene music entity so volume tracks live [`AudioSettings`] and an
 /// instant rematch can despawn it.
@@ -107,6 +115,11 @@ impl AudioSettings {
         }
         (base_vol.max(0.0) * self.master_volume.clamp(0.0, 1.0) * self.sfx_volume.clamp(0.0, 1.0))
             .clamp(0.0, 1.0)
+    }
+
+    /// Volume to play a clip at: [`Self::effective_sfx_volume`] with [`MIX_HEADROOM`].
+    pub fn playback_volume(&self, base_vol: f32) -> f32 {
+        self.effective_sfx_volume(base_vol) * MIX_HEADROOM
     }
 
     /// Adjusts `master_volume` by `delta` (e.g. `±0.10`), clamped to `0.0..=1.0` in clean 10% steps.
@@ -300,7 +313,7 @@ pub fn load_wav_pcm(path: impl AsRef<Path>) -> Result<ProceduralPcmSfx, String> 
     })
 }
 
-/// Loads a shipped human voice `.wav` file into [`ProceduralPcmSfx`], falling back gracefully
+/// Loads a shipped `.wav` file into [`ProceduralPcmSfx`], falling back gracefully
 /// to a procedural synthesizer if external audio files are absent (`AGENTS.md` §1.3).
 pub fn load_wav_or_fallback(
     path: impl AsRef<Path>,
@@ -314,7 +327,7 @@ pub fn load_wav_or_fallback(
                 target: "ashbound::assets",
                 path = %path.display(),
                 error = %err,
-                "Voice WAV unavailable; using procedural vocal fallback"
+                "Sound file unavailable; using the synthesized fallback"
             );
             fallback()
         }
@@ -404,21 +417,13 @@ struct BossVocalTracker {
     pain_idx: usize,
     p3_grunt_idx: usize,
     p3_scream_idx: usize,
-    hit_variant_idx: usize,
     death_played: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CombatSfxClip {
-    PlayerSwing,
-    BossCleaveWhoosh,
-    BossThrustWhoosh,
-    BossPommelWhoosh,
-    BossOverheadWhoosh,
-    BossSpinWhoosh,
-    BossFlameSlash,
-    FlameChargeIgnite,
-    BossTelegraph,
+    /// Any take of a recorded sound, with slight variation.
+    Set(SfxSet),
     BossGrunt(usize),
     BossScream(usize),
     BossChargeScream,
@@ -428,36 +433,14 @@ enum CombatSfxClip {
     BossPhase3Roar,
     BossPhase3Scream(usize),
     BossPhase3Grunt(usize),
-    ArmorRipClatter,
-    EarthShatterBoom,
-    PlayerAxeSlashHit(usize),
-    BossSwordSlashHit(usize),
-    HeavyCleaveSlam(usize),
-    ParryAttempt,
-    ParryClang,
-    RiposteBoom,
-    RipostePullout,
-    DodgeRoll,
     PrayerVoice(usize),
-    HealChime,
-    HealEmpty,
     Phase2Roar,
     Phase3CutsceneMusic,
-    SwordPlantStone,
-    SwordPullIgnite,
 }
 
 /// Raw PCM clips synthesized/decoded on the background task pool before asset handles are created.
 struct SynthesizedCombatSfx {
-    player_swing: ProceduralPcmSfx,
-    boss_cleave_whoosh: ProceduralPcmSfx,
-    boss_thrust_whoosh: ProceduralPcmSfx,
-    boss_pommel_whoosh: ProceduralPcmSfx,
-    boss_overhead_whoosh: ProceduralPcmSfx,
-    boss_spin_whoosh: ProceduralPcmSfx,
-    boss_flame_slash: ProceduralPcmSfx,
-    flame_charge_ignite: ProceduralPcmSfx,
-    boss_telegraph: ProceduralPcmSfx,
+    recorded: Vec<Vec<ProceduralPcmSfx>>,
     boss_grunts: [ProceduralPcmSfx; 4],
     boss_screams: [ProceduralPcmSfx; 4],
     boss_charge_scream: ProceduralPcmSfx,
@@ -467,37 +450,15 @@ struct SynthesizedCombatSfx {
     boss_phase3_roar: ProceduralPcmSfx,
     boss_phase3_screams: [ProceduralPcmSfx; 3],
     boss_phase3_grunts: [ProceduralPcmSfx; 2],
-    armor_rip_clatter: ProceduralPcmSfx,
-    earth_shatter_boom: ProceduralPcmSfx,
-    player_axe_slash_hits: [ProceduralPcmSfx; 3],
-    boss_sword_slash_hits: [ProceduralPcmSfx; 3],
-    heavy_cleave_slams: [ProceduralPcmSfx; 2],
-    parry_attempt: ProceduralPcmSfx,
-    parry_clang: ProceduralPcmSfx,
-    riposte_boom: ProceduralPcmSfx,
-    riposte_pullout: ProceduralPcmSfx,
-    dodge_roll: ProceduralPcmSfx,
     prayer_voices: [ProceduralPcmSfx; 6],
-    heal_chime: ProceduralPcmSfx,
-    heal_empty: ProceduralPcmSfx,
     phase2_roar: ProceduralPcmSfx,
     phase3_cutscene_music: ProceduralPcmSfx,
-    sword_plant_stone: ProceduralPcmSfx,
-    sword_pull_ignite: ProceduralPcmSfx,
 }
 
 impl SynthesizedCombatSfx {
     fn into_library(self, assets: &mut Assets<ProceduralPcmSfx>) -> CombatSfxLibrary {
         let Self {
-            player_swing,
-            boss_cleave_whoosh,
-            boss_thrust_whoosh,
-            boss_pommel_whoosh,
-            boss_overhead_whoosh,
-            boss_spin_whoosh,
-            boss_flame_slash,
-            flame_charge_ignite,
-            boss_telegraph,
+            recorded,
             boss_grunts,
             boss_screams,
             boss_charge_scream,
@@ -507,34 +468,15 @@ impl SynthesizedCombatSfx {
             boss_phase3_roar,
             boss_phase3_screams,
             boss_phase3_grunts,
-            armor_rip_clatter,
-            earth_shatter_boom,
-            player_axe_slash_hits,
-            boss_sword_slash_hits,
-            heavy_cleave_slams,
-            parry_attempt,
-            parry_clang,
-            riposte_boom,
-            riposte_pullout,
-            dodge_roll,
             prayer_voices,
-            heal_chime,
-            heal_empty,
             phase2_roar,
             phase3_cutscene_music,
-            sword_plant_stone,
-            sword_pull_ignite,
         } = self;
         CombatSfxLibrary {
-            player_swing: assets.add(player_swing),
-            boss_cleave_whoosh: assets.add(boss_cleave_whoosh),
-            boss_thrust_whoosh: assets.add(boss_thrust_whoosh),
-            boss_pommel_whoosh: assets.add(boss_pommel_whoosh),
-            boss_overhead_whoosh: assets.add(boss_overhead_whoosh),
-            boss_spin_whoosh: assets.add(boss_spin_whoosh),
-            boss_flame_slash: assets.add(boss_flame_slash),
-            flame_charge_ignite: assets.add(flame_charge_ignite),
-            boss_telegraph: assets.add(boss_telegraph),
+            recorded: recorded
+                .into_iter()
+                .map(|takes| takes.into_iter().map(|clip| assets.add(clip)).collect())
+                .collect(),
             boss_grunts: boss_grunts.map(|clip| assets.add(clip)),
             boss_screams: boss_screams.map(|clip| assets.add(clip)),
             boss_charge_scream: assets.add(boss_charge_scream),
@@ -544,23 +486,9 @@ impl SynthesizedCombatSfx {
             boss_phase3_roar: assets.add(boss_phase3_roar),
             boss_phase3_screams: boss_phase3_screams.map(|clip| assets.add(clip)),
             boss_phase3_grunts: boss_phase3_grunts.map(|clip| assets.add(clip)),
-            armor_rip_clatter: assets.add(armor_rip_clatter),
-            earth_shatter_boom: assets.add(earth_shatter_boom),
-            player_axe_slash_hits: player_axe_slash_hits.map(|clip| assets.add(clip)),
-            boss_sword_slash_hits: boss_sword_slash_hits.map(|clip| assets.add(clip)),
-            heavy_cleave_slams: heavy_cleave_slams.map(|clip| assets.add(clip)),
-            parry_attempt: assets.add(parry_attempt),
-            parry_clang: assets.add(parry_clang),
-            riposte_boom: assets.add(riposte_boom),
-            riposte_pullout: assets.add(riposte_pullout),
-            dodge_roll: assets.add(dodge_roll),
             prayer_voices: prayer_voices.map(|clip| assets.add(clip)),
-            heal_chime: assets.add(heal_chime),
-            heal_empty: assets.add(heal_empty),
             phase2_roar: assets.add(phase2_roar),
             phase3_cutscene_music: assets.add(phase3_cutscene_music),
-            sword_plant_stone: assets.add(sword_plant_stone),
-            sword_pull_ignite: assets.add(sword_pull_ignite),
         }
     }
 }
@@ -568,15 +496,8 @@ impl SynthesizedCombatSfx {
 /// Pre-loaded human boss vocal clips & pre-synthesized combat SFX library held in ECS `Resource`.
 #[derive(Resource)]
 struct CombatSfxLibrary {
-    player_swing: Handle<ProceduralPcmSfx>,
-    boss_cleave_whoosh: Handle<ProceduralPcmSfx>,
-    boss_thrust_whoosh: Handle<ProceduralPcmSfx>,
-    boss_pommel_whoosh: Handle<ProceduralPcmSfx>,
-    boss_overhead_whoosh: Handle<ProceduralPcmSfx>,
-    boss_spin_whoosh: Handle<ProceduralPcmSfx>,
-    boss_flame_slash: Handle<ProceduralPcmSfx>,
-    flame_charge_ignite: Handle<ProceduralPcmSfx>,
-    boss_telegraph: Handle<ProceduralPcmSfx>,
+    /// Takes of each [`SfxSet`], indexed by it.
+    recorded: Vec<Vec<Handle<ProceduralPcmSfx>>>,
     boss_grunts: [Handle<ProceduralPcmSfx>; 4],
     boss_screams: [Handle<ProceduralPcmSfx>; 4],
     boss_charge_scream: Handle<ProceduralPcmSfx>,
@@ -586,37 +507,19 @@ struct CombatSfxLibrary {
     boss_phase3_roar: Handle<ProceduralPcmSfx>,
     boss_phase3_screams: [Handle<ProceduralPcmSfx>; 3],
     boss_phase3_grunts: [Handle<ProceduralPcmSfx>; 2],
-    armor_rip_clatter: Handle<ProceduralPcmSfx>,
-    earth_shatter_boom: Handle<ProceduralPcmSfx>,
-    player_axe_slash_hits: [Handle<ProceduralPcmSfx>; 3],
-    boss_sword_slash_hits: [Handle<ProceduralPcmSfx>; 3],
-    heavy_cleave_slams: [Handle<ProceduralPcmSfx>; 2],
-    parry_attempt: Handle<ProceduralPcmSfx>,
-    parry_clang: Handle<ProceduralPcmSfx>,
-    riposte_boom: Handle<ProceduralPcmSfx>,
-    riposte_pullout: Handle<ProceduralPcmSfx>,
-    dodge_roll: Handle<ProceduralPcmSfx>,
     prayer_voices: [Handle<ProceduralPcmSfx>; 6],
-    heal_chime: Handle<ProceduralPcmSfx>,
-    heal_empty: Handle<ProceduralPcmSfx>,
     phase2_roar: Handle<ProceduralPcmSfx>,
     phase3_cutscene_music: Handle<ProceduralPcmSfx>,
-    sword_plant_stone: Handle<ProceduralPcmSfx>,
-    sword_pull_ignite: Handle<ProceduralPcmSfx>,
 }
 
 impl CombatSfxLibrary {
-    fn handle(&self, clip: CombatSfxClip) -> Handle<ProceduralPcmSfx> {
+    fn take(&self, set: SfxSet, take: usize) -> Handle<ProceduralPcmSfx> {
+        self.recorded[set as usize][take].clone()
+    }
+
+    fn handle(&self, clip: CombatSfxClip, takes: &mut TakePicker) -> Handle<ProceduralPcmSfx> {
         match clip {
-            CombatSfxClip::PlayerSwing => self.player_swing.clone(),
-            CombatSfxClip::BossCleaveWhoosh => self.boss_cleave_whoosh.clone(),
-            CombatSfxClip::BossThrustWhoosh => self.boss_thrust_whoosh.clone(),
-            CombatSfxClip::BossPommelWhoosh => self.boss_pommel_whoosh.clone(),
-            CombatSfxClip::BossOverheadWhoosh => self.boss_overhead_whoosh.clone(),
-            CombatSfxClip::BossSpinWhoosh => self.boss_spin_whoosh.clone(),
-            CombatSfxClip::BossFlameSlash => self.boss_flame_slash.clone(),
-            CombatSfxClip::FlameChargeIgnite => self.flame_charge_ignite.clone(),
-            CombatSfxClip::BossTelegraph => self.boss_telegraph.clone(),
+            CombatSfxClip::Set(set) => self.take(set, takes.pick(set)),
             CombatSfxClip::BossGrunt(i) => self.boss_grunts[i % self.boss_grunts.len()].clone(),
             CombatSfxClip::BossScream(i) => self.boss_screams[i % self.boss_screams.len()].clone(),
             CombatSfxClip::BossChargeScream => self.boss_charge_scream.clone(),
@@ -630,31 +533,11 @@ impl CombatSfxLibrary {
             CombatSfxClip::BossPhase3Grunt(i) => {
                 self.boss_phase3_grunts[i % self.boss_phase3_grunts.len()].clone()
             }
-            CombatSfxClip::ArmorRipClatter => self.armor_rip_clatter.clone(),
-            CombatSfxClip::EarthShatterBoom => self.earth_shatter_boom.clone(),
-            CombatSfxClip::PlayerAxeSlashHit(i) => {
-                self.player_axe_slash_hits[i % self.player_axe_slash_hits.len()].clone()
-            }
-            CombatSfxClip::BossSwordSlashHit(i) => {
-                self.boss_sword_slash_hits[i % self.boss_sword_slash_hits.len()].clone()
-            }
-            CombatSfxClip::HeavyCleaveSlam(i) => {
-                self.heavy_cleave_slams[i % self.heavy_cleave_slams.len()].clone()
-            }
-            CombatSfxClip::ParryAttempt => self.parry_attempt.clone(),
-            CombatSfxClip::ParryClang => self.parry_clang.clone(),
-            CombatSfxClip::RiposteBoom => self.riposte_boom.clone(),
-            CombatSfxClip::RipostePullout => self.riposte_pullout.clone(),
-            CombatSfxClip::DodgeRoll => self.dodge_roll.clone(),
             CombatSfxClip::PrayerVoice(i) => {
                 self.prayer_voices[i % self.prayer_voices.len()].clone()
             }
-            CombatSfxClip::HealChime => self.heal_chime.clone(),
-            CombatSfxClip::HealEmpty => self.heal_empty.clone(),
             CombatSfxClip::Phase2Roar => self.phase2_roar.clone(),
             CombatSfxClip::Phase3CutsceneMusic => self.phase3_cutscene_music.clone(),
-            CombatSfxClip::SwordPlantStone => self.sword_plant_stone.clone(),
-            CombatSfxClip::SwordPullIgnite => self.sword_pull_ignite.clone(),
         }
     }
 }
@@ -672,6 +555,7 @@ struct QueuedCombatSfxRequests {
 
 #[derive(SystemParam)]
 struct CombatAudioPlayback<'w> {
+    takes: ResMut<'w, TakePicker>,
     settings: Res<'w, AudioSettings>,
     queued: ResMut<'w, QueuedCombatSfxRequests>,
 }
@@ -690,6 +574,7 @@ impl Plugin for CombatAudioPlugin {
         app.init_resource::<AudioSettings>()
             .init_resource::<BossVocalTracker>()
             .init_resource::<QueuedCombatSfxRequests>()
+            .init_resource::<TakePicker>()
             .add_message::<TestAudioSoundMessage>()
             .add_audio_source::<ProceduralPcmSfx>()
             .add_systems(Startup, setup_combat_sfx)
@@ -700,6 +585,9 @@ impl Plugin for CombatAudioPlugin {
                     play_combat_sfx_system,
                     play_minion_sfx_system,
                     sync_cutscene_music_system,
+                    ambience::play_footsteps,
+                    ambience::start_ambient_loops,
+                    ambience::sync_loop_volume,
                 )
                     .chain(),
             );
@@ -742,47 +630,67 @@ fn poll_combat_sfx_setup(
         install_ms = format_args!("{install_ms:.2}"),
         voice_clips = BOSS_VOICE_ASSET_PATHS.len(),
         prayer_clips = PRAYER_VOICE_ASSET_PATHS.len(),
+        sfx_clips = SFX_SOURCES.iter().map(|s| s.takes).sum::<usize>(),
         "Loaded authentic human boss vocal library, Paladin prayer voices & combat SFX"
     );
 }
 
-fn spawn_sfx_playback(commands: &mut Commands, lib: &CombatSfxLibrary, playback: SfxPlayback) {
-    let handle = lib.handle(playback.clip);
-    if matches!(playback.clip, CombatSfxClip::Phase3CutsceneMusic) {
-        commands.spawn((
-            CutsceneMusicPlayer {
-                base_volume: CUTSCENE_MUSIC_BASE_VOLUME,
-            },
-            AudioPlayer(handle),
-            PlaybackSettings {
-                mode: PlaybackMode::Despawn,
-                volume: Volume::Linear(playback.volume),
-                ..default()
-            },
-        ));
-    } else {
-        commands.spawn((
-            AudioPlayer(handle),
-            PlaybackSettings {
-                mode: PlaybackMode::Despawn,
-                volume: Volume::Linear(playback.volume),
-                ..default()
-            },
-        ));
+fn spawn_sfx_playback(
+    commands: &mut Commands,
+    lib: &CombatSfxLibrary,
+    takes: &mut TakePicker,
+    playback: SfxPlayback,
+) {
+    if let CombatSfxClip::Set(set) = playback.clip {
+        spawn_take(commands, lib, takes, set, playback.volume, None);
+        return;
     }
+    let mut entity = commands.spawn((
+        AudioPlayer(lib.handle(playback.clip, takes)),
+        PlaybackSettings {
+            mode: PlaybackMode::Despawn,
+            volume: Volume::Linear(playback.volume),
+            ..default()
+        },
+    ));
+    if matches!(playback.clip, CombatSfxClip::Phase3CutsceneMusic) {
+        entity.insert(CutsceneMusicPlayer {
+            base_volume: CUTSCENE_MUSIC_BASE_VOLUME,
+        });
+    }
+}
+
+/// Plays a varied take of a recorded sound, from a place in the world when `at` is given.
+fn spawn_take(
+    commands: &mut Commands,
+    lib: &CombatSfxLibrary,
+    takes: &mut TakePicker,
+    set: SfxSet,
+    volume: f32,
+    at: Option<Vec3>,
+) {
+    if volume <= 0.0001 {
+        return;
+    }
+    let handle = lib.take(set, takes.pick(set));
+    let (speed, gain) = takes.vary();
+    commands.spawn((
+        AudioPlayer(handle),
+        PlaybackSettings {
+            mode: PlaybackMode::Despawn,
+            volume: Volume::Linear(volume * gain),
+            speed,
+            spatial: at.is_some(),
+            spatial_scale: Some(SpatialScale::new(MINION_SPATIAL_SCALE)),
+            ..default()
+        },
+        Transform::from_translation(at.unwrap_or_default()),
+    ));
 }
 
 fn synthesize_combat_sfx_clips() -> SynthesizedCombatSfx {
     SynthesizedCombatSfx {
-        player_swing: synth_swing_whoosh(0.25, 1340.0, 290.0, 0.68),
-        boss_cleave_whoosh: synth_swing_whoosh(0.42, 680.0, 140.0, 0.78),
-        boss_thrust_whoosh: synth_boss_thrust_whoosh(),
-        boss_pommel_whoosh: synth_boss_pommel_bash(),
-        boss_overhead_whoosh: synth_boss_overhead_whoosh(),
-        boss_spin_whoosh: synth_boss_spin_whoosh(),
-        boss_flame_slash: synth_boss_flame_slash(),
-        flame_charge_ignite: synth_flame_charge_ignite(),
-        boss_telegraph: synth_boss_telegraph(),
+        recorded: load_recorded_sfx(),
         boss_grunts: [
             load_wav_or_fallback("assets/audio/voice/grunt_1.wav", synth_boss_grunt_a),
             load_wav_or_fallback("assets/audio/voice/grunt_2.wav", synth_boss_grunt_b),
@@ -830,27 +738,6 @@ fn synthesize_combat_sfx_clips() -> SynthesizedCombatSfx {
             load_wav_or_fallback("assets/audio/voice/phase3_grunt_1.wav", synth_boss_grunt_a),
             load_wav_or_fallback("assets/audio/voice/phase3_grunt_2.wav", synth_boss_grunt_b),
         ],
-        armor_rip_clatter: synth_armor_rip_clatter(),
-        earth_shatter_boom: synth_earth_shatter_boom(),
-        player_axe_slash_hits: [
-            synth_axe_cleave_hit(),
-            synth_dark_souls_flesh_slash_variant(0.28, 1.04, 0.94, 0xA8E0_51B7_u32),
-            synth_dark_souls_flesh_slash_variant(0.31, 0.94, 0.96, 0xA8E0_51C9_u32),
-        ],
-        boss_sword_slash_hits: [
-            synth_greatsword_slash_hit(),
-            synth_dark_souls_flesh_slash_variant(0.34, 0.86, 0.96, 0xB055_51B3_u32),
-            synth_dark_souls_flesh_slash_variant(0.37, 0.80, 0.98, 0xB055_51D5_u32),
-        ],
-        heavy_cleave_slams: [
-            synth_hit_impact(0.42, 118.0, 0.96),
-            synth_hit_impact(0.45, 108.0, 0.98),
-        ],
-        parry_attempt: synth_parry_attempt(),
-        parry_clang: synth_parry_clang(),
-        riposte_boom: synth_riposte_boom(),
-        riposte_pullout: synth_riposte_pullout(),
-        dodge_roll: synth_dodge_armor_roll(),
         prayer_voices: [
             load_wav_or_fallback(PRAYER_VOICE_ASSET_PATHS[0], || {
                 synth_prayer_choral_fallback(0)
@@ -871,8 +758,6 @@ fn synthesize_combat_sfx_clips() -> SynthesizedCombatSfx {
                 synth_prayer_choral_fallback(5)
             }),
         ],
-        heal_chime: synth_heal_chime(),
-        heal_empty: synth_heal_empty_clink(),
         phase2_roar: synth_phase2_roar(),
         phase3_cutscene_music: if Path::new(PHASE3_CUTSCENE_MUSIC_PATH).exists() {
             load_wav_or_fallback(PHASE3_CUTSCENE_MUSIC_PATH, || {
@@ -881,8 +766,6 @@ fn synthesize_combat_sfx_clips() -> SynthesizedCombatSfx {
         } else {
             synth_phase3_cutscene_music(PHASE3_CUTSCENE_DURATION_S)
         },
-        sword_plant_stone: synth_sword_plant_stone(),
-        sword_pull_ignite: synth_sword_pull_ignite(),
     }
 }
 
@@ -918,42 +801,29 @@ fn play_minion_sfx_system(
     mut commands: Commands,
     lib: Option<Res<CombatSfxLibrary>>,
     settings: Res<AudioSettings>,
+    mut takes: ResMut<TakePicker>,
     mut swings: MessageReader<SwingReleaseMessage>,
     mut hits: MessageReader<DamageAppliedMessage>,
-    mut hit_variant: Local<usize>,
 ) {
     let swing_sounds = swings
         .read()
         .filter(|ev| matches!(ev.kind, CombatantKind::Minion))
-        .map(|ev| (CombatSfxClip::PlayerSwing, 0.60, ev.position));
+        .map(|ev| (SfxSet::PlayerSwing, 0.85, ev.position));
     let hit_sounds = hits
         .read()
         .filter(|ev| matches!(ev.defender_kind, CombatantKind::Minion))
         .map(|ev| {
-            *hit_variant = hit_variant.wrapping_add(1);
-            let (clip, volume) = if ev.damage >= 280.0 {
-                (CombatSfxClip::HeavyCleaveSlam(*hit_variant), 0.90)
+            if ev.damage >= 280.0 {
+                (SfxSet::HeavySlam, 0.90, ev.hit_point)
             } else {
-                (CombatSfxClip::PlayerAxeSlashHit(*hit_variant), 0.86)
-            };
-            (clip, volume, ev.hit_point)
+                (SfxSet::AxeHit, 0.86, ev.hit_point)
+            }
         });
-    for (clip, base_volume, position) in swing_sounds.chain(hit_sounds) {
-        let volume = settings.effective_sfx_volume(base_volume);
-        let Some(lib) = lib.as_deref().filter(|_| volume > 0.0001) else {
-            continue;
-        };
-        commands.spawn((
-            AudioPlayer(lib.handle(clip)),
-            PlaybackSettings {
-                mode: PlaybackMode::Despawn,
-                volume: Volume::Linear(volume),
-                spatial: true,
-                spatial_scale: Some(SpatialScale::new(MINION_SPATIAL_SCALE)),
-                ..default()
-            },
-            Transform::from_translation(position),
-        ));
+    for (set, base_volume, position) in swing_sounds.chain(hit_sounds) {
+        let volume = settings.playback_volume(base_volume);
+        if let Some(lib) = lib.as_deref() {
+            spawn_take(&mut commands, lib, &mut takes, set, volume, Some(position));
+        }
     }
 }
 
@@ -970,12 +840,13 @@ fn play_combat_sfx_system(
     let CombatAudioPlayback {
         settings: audio_settings,
         mut queued,
+        mut takes,
     } = playback;
     let lib = lib.as_deref();
     if let Some(lib) = lib {
         let requests = std::mem::take(&mut queued.requests);
         for playback in requests {
-            spawn_sfx_playback(&mut commands, lib, playback);
+            spawn_sfx_playback(&mut commands, lib, &mut takes, playback);
         }
     }
 
@@ -986,13 +857,13 @@ fn play_combat_sfx_system(
         .unwrap_or((1, false));
 
     let mut play_sfx = |commands: &mut Commands, clip: CombatSfxClip, base_vol: f32| {
-        let volume = audio_settings.effective_sfx_volume(base_vol);
+        let volume = audio_settings.playback_volume(base_vol);
         if volume <= 0.0001 {
             return;
         }
         let playback = SfxPlayback { clip, volume };
         if let Some(lib) = lib {
-            spawn_sfx_playback(commands, lib, playback);
+            spawn_sfx_playback(commands, lib, &mut takes, playback);
         } else {
             queued.requests.push(playback);
         }
@@ -1023,7 +894,7 @@ fn play_combat_sfx_system(
                 vocal.next_allowed_time_s = now + 5.00;
             }
             BossCutsceneBeat::RipLeftPauldron | BossCutsceneBeat::RipRightPauldron => {
-                play_sfx(&mut commands, CombatSfxClip::ArmorRipClatter, 0.88);
+                play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::ArmorRip), 0.88);
                 play_sfx(
                     &mut commands,
                     CombatSfxClip::BossGrunt(vocal.grunt_idx),
@@ -1033,7 +904,7 @@ fn play_combat_sfx_system(
                 vocal.next_allowed_time_s = now + 0.85;
             }
             BossCutsceneBeat::RipCuirass => {
-                play_sfx(&mut commands, CombatSfxClip::ArmorRipClatter, 0.96);
+                play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::ArmorRip), 0.96);
                 play_sfx(
                     &mut commands,
                     CombatSfxClip::BossScream(vocal.scream_idx),
@@ -1044,12 +915,16 @@ fn play_combat_sfx_system(
             }
             BossCutsceneBeat::MuscularAscension => {
                 play_sfx(&mut commands, CombatSfxClip::BossPhase3Roar, 0.98);
-                play_sfx(&mut commands, CombatSfxClip::EarthShatterBoom, 0.86);
+                play_sfx(
+                    &mut commands,
+                    CombatSfxClip::Set(SfxSet::EarthShatter),
+                    0.86,
+                );
                 vocal.next_allowed_time_s = now + 2.40;
             }
             BossCutsceneBeat::SwordPullAndIgnite => {
                 // Steel-on-stone extraction screech building to the roaring inferno whoosh.
-                play_sfx(&mut commands, CombatSfxClip::SwordPullIgnite, 0.98);
+                play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::SwordPull), 0.98);
                 vocal.next_allowed_time_s = now + 1.20;
             }
             _ => {}
@@ -1059,16 +934,16 @@ fn play_combat_sfx_system(
     for ev in events.cutscene_sword.read() {
         match ev.event {
             CutsceneSwordEvent::PlantImpact => {
-                play_sfx(&mut commands, CombatSfxClip::SwordPlantStone, 1.0);
+                play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::SwordPlant), 1.0);
             }
             CutsceneSwordEvent::Extraction => {
-                play_sfx(&mut commands, CombatSfxClip::FlameChargeIgnite, 0.92);
+                play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::FlameIgnite), 0.92);
             }
         }
     }
 
     for ev in events.flame_ignite.read() {
-        play_sfx(&mut commands, CombatSfxClip::FlameChargeIgnite, 0.90);
+        play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::FlameIgnite), 0.90);
         if matches!(ev.kind, CombatantKind::Boss) {
             if boss_phase >= 3 {
                 play_sfx(
@@ -1102,7 +977,13 @@ fn play_combat_sfx_system(
                     | AttackId::DemonicEmberRampage
                     | AttackId::VolcanicUproot
             ) {
-                play_sfx(&mut commands, CombatSfxClip::BossTelegraph, 0.48);
+                play_sfx(
+                    &mut commands,
+                    CombatSfxClip::Set(SfxSet::BossTelegraph),
+                    0.95,
+                );
+            } else {
+                play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::BossReady), 0.90);
             }
             if ev.move_id == AttackId::AshJumpSlam && now >= vocal.next_allowed_time_s {
                 let clip = if boss_phase >= 3 {
@@ -1121,28 +1002,30 @@ fn play_combat_sfx_system(
             // Handled by `play_minion_sfx_system`.
             CombatantKind::Minion => {}
             CombatantKind::Player => {
-                play_sfx(&mut commands, CombatSfxClip::PlayerSwing, 0.60);
+                play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::PlayerSwing), 0.85);
             }
             CombatantKind::Boss => {
                 let (whoosh_clip, whoosh_vol) = match ev.move_id {
                     AttackId::LungingThrust | AttackId::FeintBackhopThrust => {
-                        (CombatSfxClip::BossThrustWhoosh, 0.78)
+                        (CombatSfxClip::Set(SfxSet::BossThrust), 0.78)
                     }
-                    AttackId::PommelBash => (CombatSfxClip::BossPommelWhoosh, 0.78),
+                    AttackId::PommelBash => (CombatSfxClip::Set(SfxSet::BossPommel), 0.78),
                     AttackId::OverheadSlam
                     | AttackId::ExecutionerUppercut
-                    | AttackId::AshJumpSlam => (CombatSfxClip::BossOverheadWhoosh, 0.82),
+                    | AttackId::AshJumpSlam => (CombatSfxClip::Set(SfxSet::BossOverhead), 0.82),
                     AttackId::BackstepSweep
                     | AttackId::WhirlwindTempest
-                    | AttackId::EarthshakerSweep => (CombatSfxClip::BossSpinWhoosh, 0.80),
+                    | AttackId::EarthshakerSweep => (CombatSfxClip::Set(SfxSet::BossSpin), 0.80),
                     AttackId::CinderChargeSlash
                     | AttackId::InfernoExecutionSlam
                     | AttackId::CataclysmicFlameFissure
                     | AttackId::TectonicInfernoSlam
                     | AttackId::DemonicEmberRampage
-                    | AttackId::VolcanicUproot => (CombatSfxClip::BossFlameSlash, 0.90),
-                    _ if boss_phase >= 3 => (CombatSfxClip::BossFlameSlash, 0.84),
-                    _ => (CombatSfxClip::BossCleaveWhoosh, 0.76),
+                    | AttackId::VolcanicUproot => {
+                        (CombatSfxClip::Set(SfxSet::BossFlameSlash), 0.90)
+                    }
+                    _ if boss_phase >= 3 => (CombatSfxClip::Set(SfxSet::BossFlameSlash), 0.84),
+                    _ => (CombatSfxClip::Set(SfxSet::BossCleave), 0.76),
                 };
                 play_sfx(&mut commands, whoosh_clip, whoosh_vol);
 
@@ -1152,7 +1035,11 @@ fn play_combat_sfx_system(
                         | AttackId::TectonicInfernoSlam
                         | AttackId::VolcanicUproot
                 ) {
-                    play_sfx(&mut commands, CombatSfxClip::EarthShatterBoom, 0.92);
+                    play_sfx(
+                        &mut commands,
+                        CombatSfxClip::Set(SfxSet::EarthShatter),
+                        0.92,
+                    );
                 }
 
                 if now >= vocal.next_allowed_time_s {
@@ -1220,27 +1107,29 @@ fn play_combat_sfx_system(
     }
 
     for _ in events.parry_start.read() {
-        play_sfx(&mut commands, CombatSfxClip::ParryAttempt, 0.62);
+        play_sfx(
+            &mut commands,
+            CombatSfxClip::Set(SfxSet::ParryAttempt),
+            0.85,
+        );
     }
 
     for ev in events.damage.read() {
         if matches!(ev.defender_kind, CombatantKind::Minion) {
             continue;
         }
-        let idx = vocal.hit_variant_idx;
-        vocal.hit_variant_idx = vocal.hit_variant_idx.wrapping_add(1);
         let (clip, vol) = if ev.damage >= 280.0 {
-            (CombatSfxClip::HeavyCleaveSlam(idx), 0.90)
+            (CombatSfxClip::Set(SfxSet::HeavySlam), 0.90)
         } else if matches!(ev.defender_kind, CombatantKind::Boss) {
-            (CombatSfxClip::PlayerAxeSlashHit(idx), 0.86)
+            (CombatSfxClip::Set(SfxSet::AxeHit), 0.86)
         } else {
-            (CombatSfxClip::BossSwordSlashHit(idx), 0.88)
+            (CombatSfxClip::Set(SfxSet::GreatswordHit), 0.88)
         };
         play_sfx(&mut commands, clip, vol);
     }
 
     for _ in events.parry_success.read() {
-        play_sfx(&mut commands, CombatSfxClip::ParryClang, 0.92);
+        play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::ParryClang), 0.92);
     }
 
     for ev in events.staggered.read() {
@@ -1253,7 +1142,7 @@ fn play_combat_sfx_system(
     }
 
     for ev in events.riposte.read() {
-        play_sfx(&mut commands, CombatSfxClip::RiposteBoom, 0.94);
+        play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::RiposteStab), 0.94);
         if boss_q.contains(ev.defender) && now - vocal.last_pain_time_s >= 0.25 {
             play_sfx(&mut commands, CombatSfxClip::BossPain(vocal.pain_idx), 0.90);
             vocal.pain_idx = vocal.pain_idx.wrapping_add(1);
@@ -1263,11 +1152,15 @@ fn play_combat_sfx_system(
     }
 
     for _ in events.riposte_pullout.read() {
-        play_sfx(&mut commands, CombatSfxClip::RipostePullout, 0.86);
+        play_sfx(
+            &mut commands,
+            CombatSfxClip::Set(SfxSet::RipostePullout),
+            0.86,
+        );
     }
 
     for _ in events.dodge.read() {
-        play_sfx(&mut commands, CombatSfxClip::DodgeRoll, 0.48);
+        play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::DodgeRoll), 0.85);
     }
 
     for ev in events.prayer_spoken.read() {
@@ -1279,11 +1172,11 @@ fn play_combat_sfx_system(
     }
 
     for _ in events.heal.read() {
-        play_sfx(&mut commands, CombatSfxClip::HealChime, 0.50);
+        play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::Heal), 0.85);
     }
 
     for _ in events.heal_empty.read() {
-        play_sfx(&mut commands, CombatSfxClip::HealEmpty, 0.60);
+        play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::HealEmpty), 0.85);
     }
 
     for ev in events.phase.read() {
@@ -1295,7 +1188,7 @@ fn play_combat_sfx_system(
     }
 
     for _ in events.test_sound.read() {
-        play_sfx(&mut commands, CombatSfxClip::HealChime, 0.72);
+        play_sfx(&mut commands, CombatSfxClip::Set(SfxSet::Heal), 0.90);
     }
 }
 
@@ -1314,7 +1207,7 @@ fn sync_cutscene_music_system(
             continue;
         }
         if let Some(mut sink) = sink {
-            let want = settings.effective_sfx_volume(music.base_volume);
+            let want = settings.playback_volume(music.base_volume);
             if (sink.volume().to_linear() - want).abs() > 1e-4 {
                 sink.set_volume(Volume::Linear(want));
             }
