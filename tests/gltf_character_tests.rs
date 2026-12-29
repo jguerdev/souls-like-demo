@@ -697,3 +697,22 @@ fn biomechanical_locomotion_gait_is_continuous_directional_and_grounded() {
         "Vaelor heavy stride must articulate pelvic weight shift & counter-rotation"
     );
 }
+
+#[test]
+fn surface_glow_keeps_its_ranking_without_clipping() {
+    use ashbound::animation::gltf_rig::{WEAPON_GLOW_CEILING, tempered_glow};
+    let mut last = -1.0;
+    for strength in [0.0, 1.0, 6.0, 18.0, 40.0] {
+        let glow = tempered_glow(
+            LinearRgba::new(strength, strength * 0.4, strength * 0.1, 1.0),
+            WEAPON_GLOW_CEILING,
+        );
+        assert!(glow.red > last, "a stronger telegraph must look stronger");
+        assert!(glow.red < WEAPON_GLOW_CEILING);
+        assert!(
+            glow.green <= glow.red * 0.4 + 1e-5,
+            "the color must stay a forge orange"
+        );
+        last = glow.red;
+    }
+}

@@ -1382,6 +1382,8 @@ pub fn harvest_weapon_materials(
                                     rig.ember_core_materials.push(mat_h.0.clone());
                                 }
                             } else if !is_leather_grip && !rig.weapon_materials.contains(&mat_h.0) {
+                                // Telegraph glows follow the metal's grain and wear.
+                                mat.emissive_texture = mat.base_color_texture.clone();
                                 rig.weapon_materials.push(mat_h.0.clone());
                             }
                         }
@@ -1444,6 +1446,27 @@ pub fn drive_gltf_animations(
             }
         }
     }
+}
+
+/// Brightest a glowing blade gets, in linear emissive units.
+pub const WEAPON_GLOW_CEILING: f32 = 2.6;
+/// Armor only smolders, so the plates and their damage stay readable.
+pub const ARMOR_GLOW_CEILING: f32 = 0.022;
+
+/// Compresses a glow that covers a whole surface so the metal under it stays visible: bright
+/// values approach `ceiling` instead of clipping to a flat pale shape. Order is kept, so a
+/// stronger telegraph still reads as stronger. Eyes and the ember core skip this and stay hot.
+pub fn tempered_glow(glow: LinearRgba, ceiling: f32) -> LinearRgba {
+    let peak = glow.red.max(glow.green).max(glow.blue);
+    let scale = ceiling / (ceiling + peak.max(0.0));
+    // Less green and blue at high intensity keeps the color a forge orange.
+    let warmth = 0.45 + 0.55 * scale;
+    LinearRgba::new(
+        glow.red * scale,
+        glow.green * scale * warmth,
+        glow.blue * scale * warmth,
+        glow.alpha,
+    )
 }
 
 /// Updates a `StandardMaterial`'s emissive color only when it actually changed, avoiding
@@ -1667,11 +1690,14 @@ fn apply_eval_to_gltf_rig(
     } else {
         LinearRgba::new(0.0, 0.0, 0.0, 0.0)
     };
-    let target_armor_emissive = LinearRgba::new(
-        eval.armor_emissive.red + phase_armor_smolder.red,
-        eval.armor_emissive.green + phase_armor_smolder.green,
-        eval.armor_emissive.blue + phase_armor_smolder.blue,
-        1.0,
+    let target_armor_emissive = tempered_glow(
+        LinearRgba::new(
+            eval.armor_emissive.red + phase_armor_smolder.red,
+            eval.armor_emissive.green + phase_armor_smolder.green,
+            eval.armor_emissive.blue + phase_armor_smolder.blue,
+            1.0,
+        ),
+        ARMOR_GLOW_CEILING,
     );
     let windup_weapon_glint = if rig.is_boss
         && matches!(state, ActionState::Attack { elapsed, .. } if *elapsed > 0.14 && *elapsed < 0.72)
@@ -1680,11 +1706,14 @@ fn apply_eval_to_gltf_rig(
     } else {
         LinearRgba::new(0.0, 0.0, 0.0, 0.0)
     };
-    let target_weapon_emissive = LinearRgba::new(
-        eval.weapon_emissive.red + windup_weapon_glint.red,
-        eval.weapon_emissive.green + windup_weapon_glint.green,
-        eval.weapon_emissive.blue + windup_weapon_glint.blue,
-        1.0,
+    let target_weapon_emissive = tempered_glow(
+        LinearRgba::new(
+            eval.weapon_emissive.red + windup_weapon_glint.red,
+            eval.weapon_emissive.green + windup_weapon_glint.green,
+            eval.weapon_emissive.blue + windup_weapon_glint.blue,
+            1.0,
+        ),
+        WEAPON_GLOW_CEILING,
     );
 
     // Cache last-applied emissives on `GltfHumanoidRig` so steady frames never poll 20+ asset handles.
