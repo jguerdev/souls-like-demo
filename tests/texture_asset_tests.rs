@@ -15,7 +15,7 @@ const VK_FORMAT_BC7_UNORM: u32 = 145;
 const VK_FORMAT_BC7_SRGB: u32 = 146;
 
 /// Texture sets the game loads, with the longest side of each.
-const TEXTURE_SETS: [(&str, u32); 9] = [
+const TEXTURE_SETS: [(&str, u32); 14] = [
     ("floor", 2048),
     ("pillars", 2048),
     ("dark_stone", 2048),
@@ -25,6 +25,11 @@ const TEXTURE_SETS: [(&str, u32); 9] = [
     ("wood", 1024),
     ("foliage", 2048),
     ("banner", 2048),
+    ("fort_wall", 2048),
+    ("fort_trim", 1024),
+    ("cliff", 1024),
+    ("rock", 1024),
+    ("statue", 1024),
 ];
 
 /// `(vk_format, width, height, mip_levels)` from a KTX2 header.
