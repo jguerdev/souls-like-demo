@@ -4,10 +4,12 @@ A mechanics-first, 3D third-person Souls-like single-boss prototype built in **R
 
 ## Quickstart
 
-### 1. Optional: Fetch CC0 Poly Haven 2K PBR Textures
-The game compiles and runs out-of-the-box with procedural PBR textures and articulated dark-iron armored knight rigs. To download free CC0 2K Poly Haven stone/iron PBR textures and sky HDRI:
+### 1. Optional: Rebuild the CC0 Textures
+The packed textures ship with the game, and it falls back to procedural ones if any are missing. To rebuild them from the free CC0 Poly Haven sources (listed in [`assets/textures/LICENSES.md`](assets/textures/LICENSES.md)):
 ```bash
-python3 scripts/fetch_assets.py
+python3 scripts/fetch_assets.py       # downloads into target/asset_sources/
+pip install numpy pillow zstandard etcpak
+python3 scripts/optimize_textures.py  # packs BC7/BC5 KTX2 files into assets/textures/
 ```
 
 ### 2. Play (Fast Incremental Link with `lld` + `dev_dynamic`)
