@@ -314,6 +314,73 @@ impl DisplayModeChoice {
     }
 }
 
+/// Font size of the on-screen FPS counter, selectable in the Settings -> Display sub-page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum FpsFontSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+    ExtraLarge,
+}
+
+impl FpsFontSize {
+    /// All sizes in ascending order, as listed in the dropdown.
+    pub const ALL: [Self; 4] = [Self::Small, Self::Medium, Self::Large, Self::ExtraLarge];
+
+    /// Human-readable dropdown label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Small => "Small",
+            Self::Medium => "Medium",
+            Self::Large => "Large",
+            Self::ExtraLarge => "Extra Large",
+        }
+    }
+
+    /// Font size in logical pixels.
+    pub fn px(self) -> f32 {
+        match self {
+            Self::Small => 14.0,
+            Self::Medium => 18.0,
+            Self::Large => 24.0,
+            Self::ExtraLarge => 32.0,
+        }
+    }
+}
+
+/// Identifies a dropdown in the Settings menu. At most one is open at a time
+/// ([`SettingsMenuState::open_dropdown`]).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsDropdown {
+    FpsFontSize,
+}
+
+impl SettingsDropdown {
+    /// Entries in display order, as the label and the action that picking them performs.
+    pub fn options(self) -> Vec<(&'static str, SettingsAction)> {
+        match self {
+            Self::FpsFontSize => FpsFontSize::ALL
+                .map(|size| (size.label(), SettingsAction::SetFpsFontSize(size)))
+                .to_vec(),
+        }
+    }
+
+    /// The action matching the currently selected entry.
+    pub fn selected(self, menu: &SettingsMenuState) -> SettingsAction {
+        match self {
+            Self::FpsFontSize => SettingsAction::SetFpsFontSize(menu.fps_font_size),
+        }
+    }
+
+    /// Label of the currently selected entry, shown on the closed dropdown.
+    pub fn selected_label(self, menu: &SettingsMenuState) -> &'static str {
+        match self {
+            Self::FpsFontSize => menu.fps_font_size.label(),
+        }
+    }
+}
+
 /// Active view inside the sectioned `Esc` Settings modal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsSection {
@@ -349,7 +416,7 @@ impl SettingsSection {
     pub const fn description(self) -> &'static str {
         match self {
             Self::Hub => "Select a category to configure",
-            Self::Display => "Resolution · Window Mode · VSync · UI Scale",
+            Self::Display => "Resolution · Window Mode · VSync · FPS · UI Scale",
             Self::Graphics => "Quality Presets · AMD FSR 3.1 Upscaling",
             Self::Audio => "Master Volume · Combat SFX · Mute · Test",
             Self::Keybindings => "Keyboard & Mouse Controls · Conflict Swap",
@@ -367,6 +434,9 @@ pub enum SettingsAction {
     Resolution(usize),
     SetDisplayMode(DisplayModeChoice),
     SetVsync(bool),
+    SetShowFps(bool),
+    SetFpsFontSize(FpsFontSize),
+    ToggleDropdown(SettingsDropdown),
     SettingsMenuScaleDelta(i8),
     HudUiScaleDelta(i8),
     MasterVolumeDelta(i8),
@@ -432,9 +502,12 @@ pub struct SettingsMenuState {
     pub selected_resolution: usize,
     pub display_mode: DisplayModeChoice,
     pub vsync: bool,
+    pub show_fps: bool,
+    pub fps_font_size: FpsFontSize,
     pub settings_menu_scale: f32,
     pub hud_ui_scale: f32,
     pub hovered: Option<SettingsAction>,
+    pub open_dropdown: Option<SettingsDropdown>,
     pub listening_for: Option<BindableAction>,
     pub keybind_notice: Option<String>,
     pub(super) rebind_ignore_frame: bool,
@@ -454,9 +527,12 @@ impl Default for SettingsMenuState {
             selected_resolution: 0,
             display_mode: DisplayModeChoice::Windowed,
             vsync: true,
+            show_fps: false,
+            fps_font_size: FpsFontSize::Medium,
             settings_menu_scale: 1.0,
             hud_ui_scale: 1.0,
             hovered: None,
+            open_dropdown: None,
             listening_for: None,
             keybind_notice: None,
             rebind_ignore_frame: false,
@@ -472,6 +548,7 @@ impl SettingsMenuState {
         self.open = true;
         self.active_section = SettingsSection::Hub;
         self.hovered = None;
+        self.close_dropdown();
         self.cancel_rebind();
     }
 
@@ -479,6 +556,7 @@ impl SettingsMenuState {
     pub fn open_section(&mut self, section: SettingsSection) {
         self.active_section = section;
         self.hovered = None;
+        self.close_dropdown();
         self.cancel_rebind();
         self.keybind_notice = None;
     }
@@ -505,13 +583,60 @@ impl SettingsMenuState {
         self.open = false;
         self.active_section = SettingsSection::Hub;
         self.hovered = None;
+        self.close_dropdown();
         self.cancel_rebind();
         self.suppress_click_frames = 0;
+    }
+
+    /// Opens `dropdown` with its selected entry highlighted, or closes it if it was open.
+    pub fn toggle_dropdown(&mut self, dropdown: SettingsDropdown) {
+        if self.open_dropdown == Some(dropdown) {
+            self.close_dropdown();
+        } else {
+            self.open_dropdown = Some(dropdown);
+            self.hovered = Some(dropdown.selected(self));
+        }
+    }
+
+    /// Closes any open dropdown without changing its value.
+    pub fn close_dropdown(&mut self) {
+        if self.open_dropdown.take().is_some() {
+            self.hovered = None;
+        }
+    }
+
+    /// Moves the highlight `step` entries through the open dropdown, wrapping at both ends.
+    pub fn step_dropdown_highlight(&mut self, step: isize) {
+        let Some(dropdown) = self.open_dropdown else {
+            return;
+        };
+        let options = dropdown.options();
+        let highlighted = self.hovered.unwrap_or_else(|| dropdown.selected(self));
+        let current = options
+            .iter()
+            .position(|&(_, action)| action == highlighted)
+            .unwrap_or(0);
+        let next = (current as isize + step).rem_euclid(options.len() as isize) as usize;
+        self.hovered = Some(options[next].1);
+    }
+
+    /// Applies an FPS counter action and closes the dropdown it came from. Returns `true` if the
+    /// stored value changed.
+    pub fn apply_fps_action(&mut self, action: SettingsAction) -> bool {
+        match action {
+            SettingsAction::SetShowFps(show) => std::mem::replace(&mut self.show_fps, show) != show,
+            SettingsAction::SetFpsFontSize(size) => {
+                self.close_dropdown();
+                std::mem::replace(&mut self.fps_font_size, size) != size
+            }
+            _ => false,
+        }
     }
 
     /// Applies the canonical `Esc` navigation state machine:
     /// - Closed -> open Settings Hub
     /// - Listening for rebind -> cancel rebind (stay in Keybindings)
+    /// - Dropdown open -> close the dropdown (stay in the section)
     /// - Inside a section sub-page -> return to Settings Hub
     /// - On Settings Hub -> close Settings and resume gameplay
     pub fn handle_escape(&mut self) {
@@ -520,6 +645,8 @@ impl SettingsMenuState {
         } else if self.listening_for.is_some() {
             self.cancel_rebind();
             self.keybind_notice = Some("Rebind cancelled".to_string());
+        } else if self.open_dropdown.is_some() {
+            self.close_dropdown();
         } else if self.active_section != SettingsSection::Hub {
             self.open_section(SettingsSection::Hub);
         } else {
@@ -664,11 +791,13 @@ impl SettingsMenuState {
         }
     }
 
-    /// Resets display, VSync, scale sliders, graphics quality, and FSR 3.1 selections back to defaults.
+    /// Resets display, VSync, FPS counter, scale sliders, graphics quality, and FSR 3.1 selections back to defaults.
     pub fn reset_visual_defaults(&mut self, fsr3_supported: bool) {
         self.selected_resolution = 0;
         self.display_mode = DisplayModeChoice::Windowed;
         self.vsync = true;
+        self.show_fps = false;
+        self.fps_font_size = FpsFontSize::Medium;
         self.settings_menu_scale = 1.0;
         self.hud_ui_scale = 1.0;
         self.graphics_quality = GraphicsQuality::High;
@@ -701,6 +830,8 @@ pub(super) enum SettingsNodeSlot {
     GraphicsContainer,
     AudioContainer,
     KeybindsContainer,
+    DropdownBackdrop,
+    DropdownList(SettingsDropdown),
     SettingsMenuScaleFillBar,
     SettingsMenuScaleThumb,
     HudUiScaleFillBar,
@@ -713,6 +844,7 @@ pub(super) enum SettingsNodeSlot {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SettingsTextSlot {
     StatusBadge,
+    DropdownValue(SettingsDropdown),
     SubpageTitle,
     HubSummary(SettingsSection),
     GraphicsDetail,

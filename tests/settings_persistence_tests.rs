@@ -8,11 +8,11 @@ use ashbound::combat::state::{ActionState, CombatConfig, MoveTable};
 use ashbound::input::{BindableAction, InputBinding, KeyBindings};
 use ashbound::render::Fsr3QualityMode;
 use ashbound::ui::{
-    DisplayModeChoice, GraphicsQuality, HUD_UI_SCALE_MAX, HUD_UI_SCALE_MIN, HudScaledRoot,
-    PersistedUserSettings, SETTINGS_MENU_SCALE_MAX, SETTINGS_MENU_SCALE_MIN, SETTINGS_VERSION,
-    SettingsAction, SettingsMenuPanel, SettingsMenuState, SettingsSection, SettingsSliderKind,
-    compute_effective_settings_menu_scale, hud_scale_ui_transform, load_settings_from_path,
-    save_settings_to_path, sync_hud_ui_scale_and_layout,
+    DisplayModeChoice, FpsFontSize, GraphicsQuality, HUD_UI_SCALE_MAX, HUD_UI_SCALE_MIN,
+    HudScaledRoot, PersistedUserSettings, SETTINGS_MENU_SCALE_MAX, SETTINGS_MENU_SCALE_MIN,
+    SETTINGS_VERSION, SettingsAction, SettingsMenuPanel, SettingsMenuState, SettingsSection,
+    SettingsSliderKind, compute_effective_settings_menu_scale, hud_scale_ui_transform,
+    load_settings_from_path, save_settings_to_path, sync_hud_ui_scale_and_layout,
 };
 use bevy::prelude::*;
 use bevy::window::{PresentMode, WindowMode};
@@ -83,6 +83,8 @@ fn persisted_user_settings_round_trip_all_fields_and_14_custom_keybinds() {
         resolution_height: 1440,
         display_mode: DisplayModeChoice::BorderlessFullscreen,
         vsync: false,
+        show_fps: true,
+        fps_font_size: FpsFontSize::Large,
         settings_menu_scale: 1.35,
         hud_ui_scale: 0.85,
         graphics_quality: GraphicsQuality::Ultra,
@@ -116,6 +118,8 @@ fn persisted_user_settings_round_trip_all_fields_and_14_custom_keybinds() {
     assert_eq!(menu.current_resolution().1, 1440);
     assert_eq!(menu.display_mode, DisplayModeChoice::BorderlessFullscreen);
     assert!(!menu.vsync);
+    assert!(menu.show_fps);
+    assert_eq!(menu.fps_font_size, FpsFontSize::Large);
     assert!((menu.settings_menu_scale - 1.35).abs() < 1e-5);
     assert!((menu.hud_ui_scale - 0.85).abs() < 1e-5);
     assert_eq!(menu.graphics_quality, GraphicsQuality::Ultra);

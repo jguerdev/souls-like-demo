@@ -36,6 +36,7 @@ pub struct RunConfig {
     pub height: Option<u32>,
     pub quality: Option<String>,
     pub no_vsync: bool,
+    pub show_fps: bool,
     pub fullscreen: bool,
     /// Checkpoint id (or `sanctuary`) to begin at instead of the default.
     pub start: Option<String>,
@@ -58,6 +59,7 @@ impl Default for RunConfig {
             height: None,
             quality: None,
             no_vsync: false,
+            show_fps: false,
             fullscreen: false,
             start: None,
             log_dir: PathBuf::from("logs"),
@@ -150,6 +152,9 @@ impl RunConfig {
                 }
                 "--no-vsync" => {
                     config.no_vsync = true;
+                }
+                "--show-fps" => {
+                    config.show_fps = true;
                 }
                 "--fullscreen" => {
                     config.fullscreen = true;
