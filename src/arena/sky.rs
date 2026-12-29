@@ -529,7 +529,7 @@ pub fn sync_sanctuary_skybox_and_ibl(
                 } else {
                     commands.entity(cam_e).insert(GeneratedEnvironmentMapLight {
                         environment_map: new_handle.clone(),
-                        intensity: 900.0,
+                        intensity: 520.0,
                         rotation: Quat::IDENTITY,
                         affects_lightmapped_mesh_diffuse: true,
                     });
@@ -560,12 +560,12 @@ pub fn sync_sanctuary_skybox_and_ibl(
         commands.entity(cam_e).insert((
             Skybox {
                 image: Some(env.cubemap.clone()),
-                brightness: 520.0,
+                brightness: 360.0,
                 rotation: Quat::IDENTITY,
             },
             GeneratedEnvironmentMapLight {
                 environment_map: env.cubemap.clone(),
-                intensity: 900.0,
+                intensity: 520.0,
                 rotation: Quat::IDENTITY,
                 affects_lightmapped_mesh_diffuse: true,
             },

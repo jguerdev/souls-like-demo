@@ -141,7 +141,7 @@ pub(crate) fn spawn_arena_visuals(
             ));
         }
 
-        let base_intensity = 310_000.0;
+        let base_intensity = 380_000.0;
         commands.spawn((
             Name::new(format!("BrazierLight_{i}")),
             BrazierLight {
@@ -463,7 +463,7 @@ pub(crate) fn spawn_arena_visuals(
     commands.spawn((
         Name::new("SanctuaryGroundMist"),
         FogVolume {
-            fog_color: Color::srgb(0.58, 0.60, 0.64),
+            fog_color: Color::srgb(0.66, 0.58, 0.48),
             density_factor: 0.0090,
             absorption: 0.06,
             scattering: 0.72,
@@ -473,13 +473,13 @@ pub(crate) fn spawn_arena_visuals(
         Transform::from_xyz(0.0, 6.8, -5.0).with_scale(Vec3::new(62.0, 15.0, 58.0)),
     ));
 
-    // 11. Pale light from the break in the clouds, cutting diagonally through the apse
+    // 11. Low golden light from the break in the clouds, cutting diagonally through the apse
     let sun_pos = sun_dir * 48.0;
     commands.spawn((
         Name::new("SunDirectionalLight"),
         DirectionalLight {
-            color: Color::srgb(0.97, 0.96, 0.93),
-            illuminance: 5_600.0,
+            color: Color::srgb(1.0, 0.86, 0.68),
+            illuminance: 8_000.0,
             shadow_maps_enabled: true,
             ..default()
         },
