@@ -16,6 +16,16 @@ blender -b --factory-startup -P scripts/build_environment_models.py
 ```
 Model sources and licenses are in [`assets/models/environment/LICENSES.md`](assets/models/environment/LICENSES.md).
 
+### Optional character art
+
+Better characters exist under licenses that allow using them in a game but not publishing the files, so they stay out of this repository. The game uses anything it finds in the git-ignored `assets/private/` and otherwise falls back to the committed models. To add the knight, download the GLB of [Dark Fantasy Knight](https://darkplates.itch.io/dark-fantasy-knight-free) (free), save `Knight.glb` in `target/asset_sources/darkplates_knight/`, and run:
+
+```bash
+blender -b --python-exit-code 1 -P scripts/build_private_characters.py -- knight
+```
+
+That license also requires released builds to pack the files instead of shipping them loose.
+
 The sound effects are mixed from CC0 recordings listed in [`assets/audio/LICENSES.md`](assets/audio/LICENSES.md), and fall back to synthesized ones. `python3 scripts/build_sounds.py` rebuilds them (needs `numpy`, `ffmpeg`, and `bsdtar`).
 
 ### 2. Play (Fast Incremental Link with `lld` + `dev_dynamic`)

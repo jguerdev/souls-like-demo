@@ -1,4 +1,5 @@
 pub mod boss_moves;
+pub mod clips;
 mod fallback_rig;
 pub mod gltf_rig;
 pub mod locomotion;
@@ -12,12 +13,12 @@ pub use crate::animation::fallback_rig::ArticulatedRig;
 use crate::animation::fallback_rig::{animate_articulated_rigs, spawn_articulated_rigs};
 pub use crate::animation::gltf_rig::{
     BOSS_PHASE3_GLB_ASSET, BoneRestPose, BossPhase3GltfRig, BossSwordEmberLight, FingerBoneControl,
-    GltfAnimController, GltfHumanoidRig, HumanoidBones, LimbNeutralOffsets, OptionalGltfModels,
-    build_humanoid_bones, compute_limb_neutral_offsets, compute_weapon_socket_rotation,
-    polish_named_standard_material, resolve_bone_by_aliases, set_material_emissive_if_changed,
+    GltfHumanoidRig, HumanoidBones, LimbNeutralOffsets, OptionalGltfModels, build_humanoid_bones,
+    compute_limb_neutral_offsets, compute_weapon_socket_rotation, polish_named_standard_material,
+    resolve_bone_by_aliases, set_material_emissive_if_changed,
 };
 use crate::animation::gltf_rig::{
-    animate_gltf_humanoid_rigs, attach_loaded_glbs, check_optional_glbs, drive_gltf_animations,
+    animate_gltf_humanoid_rigs, attach_loaded_glbs, check_optional_glbs,
     finalize_spawned_gltf_rigs, harvest_weapon_materials, update_boss_sword_ember_light,
 };
 pub use crate::animation::locomotion::{
@@ -66,7 +67,9 @@ impl Plugin for AnimationPlugin {
                     finalize_spawned_gltf_rigs,
                     harvest_weapon_materials,
                     sync_locomotion_anim_states,
-                    drive_gltf_animations,
+                    clips::hold_inspected_pose,
+                    clips::attach_clip_drivers,
+                    clips::drive_clips,
                     animate_gltf_humanoid_rigs,
                     animate_articulated_rigs,
                     update_boss_sword_ember_light,

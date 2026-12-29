@@ -5,3 +5,6 @@
 **/*.rs.bk
 *.swp
 .DS_Store
+
+# Art whose license forbids redistribution. Never commit it; see README.md.
+/assets/private/
