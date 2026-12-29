@@ -16,6 +16,7 @@ use crate::arena::foliage::{
     make_tattered_banner_images,
 };
 use crate::arena::pbr_sets::{PbrTextureSet, load_texture};
+use crate::arena::scenery::{LEVEL_WALL_TILES, SceneryMaterials, scenery_models_present};
 use crate::arena::{
     ArenaMaterials, BRAZIER_COUNT, BrazierFlameMaterial, BrazierFlameUniform, FogGateMaterial,
     SanctuaryStoneExtension, SanctuaryStoneMaterial, SanctuaryStoneUniform, SunbeamMaterial,
@@ -26,6 +27,12 @@ use crate::arena::{
 const DARK_STONE_TINT: Color = Color::linear_rgb(0.86, 0.94, 1.10);
 /// Darkens the orange rust scan to old, sooted wrought iron.
 const WROUGHT_IRON_TINT: Color = Color::linear_rgb(0.24, 0.50, 0.88);
+
+/// Cools the warm limestone of the fort scan to match the pillars.
+const FORT_TINT: Color = Color::linear_rgb(0.62, 0.70, 0.82);
+const ROCK_TINT: Color = Color::linear_rgb(0.46, 0.58, 0.84);
+/// The terrain's vertex colors are stored at 1/2.4 brightness to fit in `0..1`.
+const TERRAIN_TINT: Color = Color::linear_rgb(2.06, 2.26, 2.64);
 
 /// Tracks repeating PBR textures whose sampler `anisotropy_clamp` scales with [`GraphicsQuality`]
 /// (`1x` on Low, `4x` on Medium, `8x` on High/Ultra).
@@ -63,6 +70,70 @@ impl ArenaMaterialSetupParams<'_> {
             None => warn!(target: "ashbound::assets", set = folder, "Using procedural fallback"),
         }
         set
+    }
+
+    /// Loads the surfaces of the modeled scenery, or `None` unless every model and map is there.
+    fn load_scenery(
+        &mut self,
+        terrain: Option<&PbrTextureSet>,
+        paving: Option<&PbrTextureSet>,
+        noise_atlas: &Handle<Image>,
+    ) -> Option<SceneryMaterials> {
+        if !scenery_models_present() {
+            return None;
+        }
+        let (terrain, paving) = (terrain?, paving?);
+        let mut load = |folder| self.load_set(folder, ImageAddressMode::Repeat);
+        let (wall, trim) = (load("fort_wall")?, load("fort_trim")?);
+        let (rock, cliff, statue) = (load("rock")?, load("cliff")?, load("statue")?);
+
+        let surface = |set: Option<&PbrTextureSet>, tint: Color| {
+            let mut base = StandardMaterial {
+                base_color: tint,
+                perceptual_roughness: 1.0,
+                metallic: 0.0,
+                reflectance: 0.36,
+                ..default()
+            };
+            if let Some(set) = set {
+                set.apply_to(&mut base, 1.0);
+            }
+            base
+        };
+        let mut stone = |set: &PbrTextureSet, tint: Color| {
+            self.stone_materials.add(ExtendedMaterial {
+                base: surface(Some(set), tint),
+                extension: SanctuaryStoneExtension {
+                    params: SanctuaryStoneUniform::pillar_default(),
+                    noise_tex: noise_atlas.clone(),
+                },
+            })
+        };
+        Some(SceneryMaterials {
+            fort_wall: stone(&wall, FORT_TINT),
+            fort_trim: stone(&trim, FORT_TINT),
+            rock: stone(&rock, ROCK_TINT),
+            statue: self
+                .materials
+                .add(surface(Some(&statue), Color::linear_rgb(0.62, 0.66, 0.72))),
+            vista: [
+                surface(Some(terrain), TERRAIN_TINT),
+                surface(Some(&wall), FORT_TINT),
+                surface(Some(&trim), FORT_TINT),
+                surface(Some(&cliff), Color::linear_rgb(0.42, 0.52, 0.66)),
+                // Bark color is baked into the vertices.
+                surface(None, Color::WHITE),
+            ]
+            .map(|material| self.materials.add(material)),
+            level_wall: {
+                let mut material = surface(Some(&wall), FORT_TINT);
+                wall.apply_to(&mut material, LEVEL_WALL_TILES);
+                self.materials.add(material)
+            },
+            level_floor: self
+                .materials
+                .add(surface(Some(paving), Color::srgb(0.51, 0.53, 0.58))),
+        })
     }
 
     /// Adds generated fallback maps and tracks them for the anisotropy setting.
@@ -595,7 +666,7 @@ pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMat
     let noise_atlas = params.images.add(make_tileable_noise_atlas_image());
 
     let floor_set = params.load_set("floor", ImageAddressMode::Repeat);
-    let floor_base = if let Some(set) = floor_set {
+    let floor_base = if let Some(set) = &floor_set {
         let mut base = StandardMaterial {
             base_color: Color::srgb(0.51, 0.53, 0.58),
             depth_map: load_texture(
@@ -642,7 +713,8 @@ pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMat
         reflectance: 0.44,
         ..default()
     };
-    if let Some(set) = params.load_set("dark_stone", ImageAddressMode::Repeat) {
+    let dark_stone_set = params.load_set("dark_stone", ImageAddressMode::Repeat);
+    if let Some(set) = &dark_stone_set {
         dark_stone_base.base_color = DARK_STONE_TINT;
         set.apply_to(&mut dark_stone_base, 1.0);
     } else {
@@ -764,6 +836,8 @@ pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMat
     let leather_set = params.load_set("leather", ImageAddressMode::Repeat);
     let wood_set = params.load_set("wood", ImageAddressMode::Repeat);
 
+    let scenery = params.load_scenery(dark_stone_set.as_ref(), floor_set.as_ref(), &noise_atlas);
+
     let mut forged_orm_img = make_hammered_metal_orm_image(108, 30);
     generate_rgba8_mipmaps(&mut forged_orm_img, false);
     let metal_orm = params.images.add(forged_orm_img);
@@ -834,6 +908,7 @@ pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMat
         cloth_set,
         leather_set,
         wood_set,
+        scenery,
         hammered_metal_normal,
         hammered_metal_orm: metal_orm,
         woven_cloth_normal,
