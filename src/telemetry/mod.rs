@@ -30,6 +30,8 @@ pub struct RunConfig {
     pub screenshot_frame: Option<u64>,
     pub screenshot_out: PathBuf,
     pub inspect_view: Option<String>,
+    /// Freezes the player mid-move for screenshots, e.g. `light1:0.22` (move and seconds into it).
+    pub inspect_pose: Option<String>,
     pub combat_trace: bool,
     pub fsr3_mode: Option<String>,
     pub width: Option<u32>,
@@ -53,6 +55,7 @@ impl Default for RunConfig {
             screenshot_frame: None,
             screenshot_out: PathBuf::from("logs/screenshot.png"),
             inspect_view: None,
+            inspect_pose: None,
             combat_trace: false,
             fsr3_mode: None,
             width: None,
@@ -114,6 +117,11 @@ impl RunConfig {
                 "--inspect-view" => {
                     if let Some(val) = iter.next() {
                         config.inspect_view = Some(val.as_ref().to_string());
+                    }
+                }
+                "--inspect-pose" => {
+                    if let Some(val) = iter.next() {
+                        config.inspect_pose = Some(val.as_ref().to_string());
                     }
                 }
                 "--start" => {

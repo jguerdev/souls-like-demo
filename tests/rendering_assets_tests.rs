@@ -822,9 +822,9 @@ fn new_shader_uniforms_decal_pool_and_all_four_quality_tiers_scale_monotonically
     assert!(banner_u.wind_params.x > foliage_u.wind_params.x && banner_u.sun_dir_and_mode.w > 0.5);
 
     let sunbeam_u = SunbeamUniform::default();
-    // Overcast daylight: the beams stay neutral, so only fire reads as warm.
+    // Low golden sun: the beams are warm, but stay paler than fire.
     let beam = sunbeam_u.color;
-    assert!(beam.w > 0.0 && (beam.x - beam.z).abs() < 0.1 * beam.x);
+    assert!(beam.w > 0.0 && beam.x > beam.y && beam.y > beam.z && beam.z > 0.4 * beam.x);
 
     let floor_u = SanctuaryStoneUniform::floor_default();
     assert!(

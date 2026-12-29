@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bevy::ecs::system::SystemParam;
 use bevy::gltf::{Gltf, GltfMaterialName};
@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use bevy::world_serialization::WorldAssetRoot;
 use tracing::{debug, info, warn};
 
+use super::clips::ClipLibrary;
 use crate::animation::EvaluatedCombatPose;
 use crate::animation::locomotion::LocomotionAnimState;
 use crate::arena::{ArenaMaterials, generate_rgba8_mipmaps};
@@ -27,6 +28,19 @@ pub const BOSS_PHASE3_GLB_ASSET: &str = "models/boss_phase3.glb";
 pub const PALADIN_AXE_GLB_ASSET: &str = "models/paladin_axe.glb";
 pub const PALADIN_SHIELD_GLB_ASSET: &str = "models/paladin_shield.glb";
 pub const VAELOR_GREATSWORD_GLB_ASSET: &str = "models/vaelor_greatsword.glb";
+
+/// Git-ignored folder, relative to `assets/`, for art whose license forbids redistribution. A
+/// character found here replaces the committed one of the same name.
+pub const PRIVATE_ART_DIR: &str = "private";
+pub const PLAYER_SWORD_GLB_ASSET: &str = "models/player_sword.glb";
+
+/// Path under `assets_root` to load `asset` from: the private copy if there is one, otherwise the
+/// committed one, otherwise `None`.
+pub fn preferred_model_path(assets_root: &Path, asset: &str) -> Option<String> {
+    [format!("{PRIVATE_ART_DIR}/{asset}"), asset.to_owned()]
+        .into_iter()
+        .find(|path| assets_root.join(path).is_file())
+}
 
 /// Tracks optional external `.glb` glTF handles for characters and bone-socketed weapons.
 #[derive(Resource, Default)]
@@ -204,17 +218,6 @@ pub struct GltfHumanoidRig {
 #[derive(Component, Debug, Clone)]
 pub struct BossPhase3GltfRig(pub GltfHumanoidRig);
 
-/// Optional clip-based `AnimationGraph` controller used when an external `.glb` provides embedded animations.
-#[derive(Component)]
-pub struct GltfAnimController {
-    pub owner: Entity,
-    pub idle_node: AnimationNodeIndex,
-    pub run_node: AnimationNodeIndex,
-    pub attack_node: AnimationNodeIndex,
-    pub death_node: AnimationNodeIndex,
-    pub current_node: Option<AnimationNodeIndex>,
-}
-
 /// Canonical bone-name resolver supporting MakeHuman `game_engine`, Mixamo, and standard humanoid rigs.
 pub fn resolve_bone_by_aliases(
     by_lower_name: &HashMap<String, BoneRestPose>,
@@ -379,59 +382,31 @@ pub fn compute_limb_neutral_offsets(bones: &HumanoidBones) -> LimbNeutralOffsets
     }
 }
 
-/// Probes `assets/models/*.glb` on disk and queues loads only for present files.
+/// Probes `assets/models/*.glb` and their private replacements on disk and queues loads only for
+/// present files.
 pub fn check_optional_glbs(asset_server: Res<AssetServer>, mut models: ResMut<OptionalGltfModels>) {
-    if Path::new("assets").join(PLAYER_GLB_ASSET).exists() {
+    let load = |asset: &str| -> Option<Handle<Gltf>> {
+        let path = preferred_model_path(Path::new("assets"), asset);
         info!(
             target: "ashbound::assets",
-            model = PLAYER_GLB_ASSET,
-            "Found rigged Paladin player GLB; loading skeletal humanoid rig"
+            model = asset,
+            source = path.as_deref().unwrap_or("procedural fallback"),
+            "Choosing character art"
         );
-        models.player_gltf = Some(asset_server.load(PLAYER_GLB_ASSET));
+        path.map(|p| asset_server.load(p))
+    };
+    models.player_gltf = load(PLAYER_GLB_ASSET);
+    models.boss_gltf = load(BOSS_GLB_ASSET);
+    models.boss_phase3_gltf = load(BOSS_PHASE3_GLB_ASSET);
+    // The sword only exists as private art, and belongs to the private knight.
+    let sword = preferred_model_path(Path::new("assets"), PLAYER_SWORD_GLB_ASSET);
+    models.paladin_axe_gltf = load(if sword.is_some() {
+        PLAYER_SWORD_GLB_ASSET
     } else {
-        info!(
-            target: "ashbound::assets",
-            model = "player",
-            "External player.glb absent; using procedural knight rig fallback"
-        );
-    }
-
-    if Path::new("assets").join(BOSS_GLB_ASSET).exists() {
-        info!(
-            target: "ashbound::assets",
-            model = BOSS_GLB_ASSET,
-            "Found rigged Vaelor boss GLB; loading skeletal humanoid rig"
-        );
-        models.boss_gltf = Some(asset_server.load(BOSS_GLB_ASSET));
-    } else {
-        info!(
-            target: "ashbound::assets",
-            model = "boss",
-            "External boss.glb absent; using procedural Vaelor rig fallback"
-        );
-    }
-
-    if Path::new("assets").join(BOSS_PHASE3_GLB_ASSET).exists() {
-        info!(
-            target: "ashbound::assets",
-            model = BOSS_PHASE3_GLB_ASSET,
-            "Found rigged Vaelor Phase 3 muscular GLB; preloading for zero-hitch transformation swap"
-        );
-        models.boss_phase3_gltf = Some(asset_server.load(BOSS_PHASE3_GLB_ASSET));
-    }
-
-    if Path::new("assets").join(PALADIN_AXE_GLB_ASSET).exists() {
-        models.paladin_axe_gltf = Some(asset_server.load(PALADIN_AXE_GLB_ASSET));
-    }
-    if Path::new("assets").join(PALADIN_SHIELD_GLB_ASSET).exists() {
-        models.paladin_shield_gltf = Some(asset_server.load(PALADIN_SHIELD_GLB_ASSET));
-    }
-    if Path::new("assets")
-        .join(VAELOR_GREATSWORD_GLB_ASSET)
-        .exists()
-    {
-        models.vaelor_greatsword_gltf = Some(asset_server.load(VAELOR_GREATSWORD_GLB_ASSET));
-    }
+        PALADIN_AXE_GLB_ASSET
+    });
+    models.paladin_shield_gltf = load(PALADIN_SHIELD_GLB_ASSET);
+    models.vaelor_greatsword_gltf = load(VAELOR_GREATSWORD_GLB_ASSET);
 }
 
 /// Refines PBR roughness, metallic, clearcoat, anisotropy, and reflectance curves on a named glTF
@@ -721,7 +696,12 @@ fn spawn_gltf_character(
         return;
     };
 
-    let has_clips = !gltf.animations.is_empty();
+    let clips = if is_boss {
+        None
+    } else {
+        ClipLibrary::from_gltf(gltf, graphs)
+    };
+    let has_clips = clips.is_some();
     let scene_name = if is_phase3_boss {
         "VaelorPhase3GltfScene"
     } else if is_boss {
@@ -754,45 +734,8 @@ fn spawn_gltf_character(
                 initial_vis,
             ));
 
-            if has_clips {
-                let mut graph = AnimationGraph::new();
-                let pick_clip = |keywords: &[&str]| -> Option<Handle<AnimationClip>> {
-                    for kw in keywords {
-                        for (name, clip) in &gltf.named_animations {
-                            if name.to_lowercase().contains(kw) {
-                                return Some(clip.clone());
-                            }
-                        }
-                    }
-                    gltf.animations.first().cloned()
-                };
-
-                let idle_node = pick_clip(&["idle", "stand"])
-                    .map(|c| graph.add_clip(c, 1.0, graph.root))
-                    .unwrap_or(graph.root);
-                let run_node = pick_clip(&["run", "walk"])
-                    .map(|c| graph.add_clip(c, 1.0, graph.root))
-                    .unwrap_or(idle_node);
-                let attack_node = pick_clip(&["attack", "slash", "punch", "swing"])
-                    .map(|c| graph.add_clip(c, 1.0, graph.root))
-                    .unwrap_or(run_node);
-                let death_node = pick_clip(&["death", "die"])
-                    .map(|c| graph.add_clip(c, 1.0, graph.root))
-                    .unwrap_or(idle_node);
-
-                let graph_handle = graphs.add(graph);
-                ec.insert((
-                    AnimationGraphHandle(graph_handle),
-                    AnimationTransitions::new(),
-                    GltfAnimController {
-                        owner,
-                        idle_node,
-                        run_node,
-                        attack_node,
-                        death_node,
-                        current_node: None,
-                    },
-                ));
+            if let Some(clips) = clips {
+                ec.insert(clips);
             }
             scene_entity = ec.id();
         });
@@ -1038,10 +981,20 @@ pub fn finalize_spawned_gltf_rigs(
                 // Position axe leather grip cleanly inside the right palm; orient haft perpendicular
                 // to the curled fingers (+Z_hand = upward through thumb) with bearded blade facing forward (+Y_hand)!
                 let grip_rot = compute_weapon_socket_rotation(hand_r, false, false);
+                let mut socket_tf =
+                    Transform::from_xyz(0.012, 0.068, -0.016).with_rotation(grip_rot);
+                let mut socket_parent = hand_r.entity;
+                if let Some(weapon_bone) = by_lower_name.get("weapon_r") {
+                    // This bone runs along the blade. The weapon model is centered on its grip and
+                    // turned a quarter so that its edge faces -Z.
+                    socket_parent = weapon_bone.entity;
+                    socket_tf = Transform::from_xyz(0.0, -0.13, 0.0)
+                        .with_rotation(Quat::from_rotation_y(-FRAC_PI_2));
+                }
                 let socket_e = commands
                     .spawn((
                         Name::new("PaladinBattleaxeSocket"),
-                        Transform::from_xyz(0.012, 0.068, -0.016).with_rotation(grip_rot),
+                        socket_tf,
                         Visibility::default(),
                     ))
                     .with_children(|p| {
@@ -1058,7 +1011,7 @@ pub fn finalize_spawned_gltf_rigs(
                         ));
                     })
                     .id();
-                commands.entity(hand_r.entity).add_child(socket_e);
+                commands.entity(socket_parent).add_child(socket_e);
                 weapon_socket_entity = Some(socket_e);
             }
 
@@ -1389,6 +1342,10 @@ pub fn harvest_weapon_materials(
                         }
                         WeaponMaterialRole::PaladinShield => {
                             if !rig.shield_materials.contains(&mat_h.0) {
+                                if rig.uses_clip_player {
+                                    weather_shield(&mut mat);
+                                }
+                                mat.emissive_texture = mat.base_color_texture.clone();
                                 rig.shield_materials.push(mat_h.0.clone());
                             }
                         }
@@ -1413,41 +1370,15 @@ pub fn harvest_weapon_materials(
     }
 }
 
-/// Maps combatant [`ActionState`] to glTF `AnimationTransitions` when an external `.glb` provides clips.
-pub fn drive_gltf_animations(
-    states: Query<(&ActionState, Option<&PlayerLocomotion>, Option<&EnemyBody>)>,
-    mut anim_q: Query<(
-        &mut GltfAnimController,
-        &mut AnimationPlayer,
-        &mut AnimationTransitions,
-    )>,
-) {
-    for (mut ctrl, mut player, mut transitions) in &mut anim_q {
-        let Ok((state, p_loco, body)) = states.get(ctrl.owner) else {
-            continue;
-        };
-        let speed = p_loco
-            .map(|l| l.velocity.length())
-            .or_else(|| body.map(|b| b.velocity.length()))
-            .unwrap_or(0.0);
-
-        let desired = match state {
-            ActionState::Dead { .. } => ctrl.death_node,
-            ActionState::Attack { .. } | ActionState::Riposte { .. } => ctrl.attack_node,
-            ActionState::Locomotion if speed > 0.35 => ctrl.run_node,
-            _ => ctrl.idle_node,
-        };
-
-        if ctrl.current_node != Some(desired) {
-            ctrl.current_node = Some(desired);
-            let active = transitions.play(&mut player, desired, Duration::from_millis(140));
-            if matches!(state, ActionState::Locomotion) {
-                active.repeat();
-            }
-        }
-    }
+/// Dulls the polished heater shield so that it belongs with worn plate armor.
+fn weather_shield(mat: &mut StandardMaterial) {
+    let color = mat.base_color.to_linear();
+    mat.base_color = Color::linear_rgb(color.red * 0.26, color.green * 0.23, color.blue * 0.20);
+    mat.perceptual_roughness = 1.0;
 }
 
+/// Brightest the shield flashes on a parry, in linear emissive units.
+pub const SHIELD_GLOW_CEILING: f32 = 1.4;
 /// Brightest a glowing blade gets, in linear emissive units.
 pub const WEAPON_GLOW_CEILING: f32 = 2.6;
 /// Armor only smolders, so the plates and their damage stay readable.
@@ -1738,10 +1669,11 @@ fn apply_eval_to_gltf_rig(
             set_material_emissive_if_changed(materials, h, eval.ember_core_emissive);
         }
     }
-    if !rig.shield_materials.is_empty() && rig.last_shield_emissive != Some(eval.shield_emissive) {
-        rig.last_shield_emissive = Some(eval.shield_emissive);
+    let shield_emissive = tempered_glow(eval.shield_emissive, SHIELD_GLOW_CEILING);
+    if !rig.shield_materials.is_empty() && rig.last_shield_emissive != Some(shield_emissive) {
+        rig.last_shield_emissive = Some(shield_emissive);
         for h in &rig.shield_materials {
-            set_material_emissive_if_changed(materials, h, eval.shield_emissive);
+            set_material_emissive_if_changed(materials, h, shield_emissive);
         }
     }
     let target_eye_emissive = if state.is_dead() {

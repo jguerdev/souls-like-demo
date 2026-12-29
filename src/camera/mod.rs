@@ -167,15 +167,16 @@ fn spawn_main_camera(mut commands: Commands, respawn: Res<RespawnPoint>) {
     // blending into the midtones (`tonemapping.wesl`), so differing sections leave hard-edged
     // patches in dim skies and haze.
     let section = ColorGradingSection {
-        saturation: 1.02,
+        saturation: 1.0,
+        contrast: 1.02,
         ..default()
     };
     let dusk_grading = ColorGrading {
         global: ColorGradingGlobal {
-            exposure: -0.04,
-            temperature: -0.02,
+            exposure: 0.12,
+            temperature: 0.0,
             tint: 0.0,
-            post_saturation: 1.06,
+            post_saturation: 0.92,
             ..default()
         },
         shadows: section,
@@ -217,8 +218,8 @@ fn spawn_main_camera(mut commands: Commands, respawn: Res<RespawnPoint>) {
             },
             // Haze in the color of the sky at the horizon, so far ridges fade into it.
             DistanceFog {
-                color: Color::linear_rgb(0.086, 0.090, 0.100),
-                directional_light_color: Color::srgba(0.90, 0.94, 1.0, 0.10),
+                color: Color::linear_rgb(0.062, 0.057, 0.053),
+                directional_light_color: Color::srgba(1.0, 0.76, 0.46, 0.22),
                 directional_light_exponent: 14.0,
                 falloff: FogFalloff::ExponentialSquared { density: 0.0038 },
             },

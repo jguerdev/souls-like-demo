@@ -165,7 +165,7 @@ impl Plugin for ArenaVisualPlugin {
         .insert_resource(PointLightShadowMap { size: 512 })
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.38, 0.48, 0.72),
-            brightness: 62.0,
+            brightness: 26.0,
             affects_lightmapped_meshes: true,
         })
         .add_systems(
