@@ -14,9 +14,9 @@ use bevy::render::render_resource::{
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use tracing::info;
 
-/// Direction toward the sanctuary's low-angle late-dusk sun (~25° elevation cutting diagonally
-/// through the North Cathedral Apse to cast long sculptural shadows across the flagstones).
-pub const DUSK_SUN_DIRECTION: Vec3 = Vec3::new(-0.46, 0.4226, -0.781);
+/// Direction toward the light: where the clouds of `dusk_sky.hdr` break, 38.7° up, turned to stand
+/// northwest behind the cathedral apse so pillars and arches throw their shadows into the arena.
+pub const DUSK_SUN_DIRECTION: Vec3 = Vec3::new(-0.396, 0.625, -0.673);
 
 /// Backwards-compatible alias for [`DUSK_SUN_DIRECTION`].
 pub const MOON_DIRECTION: Vec3 = DUSK_SUN_DIRECTION;
@@ -25,9 +25,12 @@ pub const MOON_DIRECTION: Vec3 = DUSK_SUN_DIRECTION;
 /// specular IBL reflections on burnished armor and wet cobblestones.
 pub const HDRI_CUBEMAP_FACE_SIZE: u32 = 512;
 
-/// Azimuthal rotation (radians) aligning `dusk_sky.hdr`'s solar peak (`lon ≈ +35.9°`) with
-/// [`DUSK_SUN_DIRECTION`] (`lon ≈ -120.5°`) behind the North Cathedral Apse.
-const HDRI_AZIMUTH_ALIGN_RAD: f32 = 2.729;
+/// Rotation (radians) that turns the bright cloud break of `dusk_sky.hdr` (35.9° east in the image)
+/// onto [`DUSK_SUN_DIRECTION`].
+pub const HDRI_AZIMUTH_ALIGN_RAD: f32 = 2.729;
+
+/// Grade over the photographed sky: a little darker, with the blue held back.
+const HDRI_GRADE: Vec3 = Vec3::new(0.80, 0.80, 0.82);
 
 /// Shared atomic handshake between `RenderApp` (after `filtering_system`) and the Main World so
 /// `GeneratedEnvironmentMapLight` is ONLY retired once all 5 IBL compute pipelines have compiled
@@ -353,90 +356,19 @@ fn build_cubemap_face_from_hdri_bytes(
     face_size: u32,
 ) -> Vec<u8> {
     let mut bytes = Vec::with_capacity((face_size as usize) * (face_size as usize) * 16);
-    let sun_dir = DUSK_SUN_DIRECTION.normalize();
     let inv_size = 2.0 / face_size as f32;
-
-    // Deep cinematic Dark Souls 3 / Witcher 3 twilight palette: rich indigo zenith, brooding
-    // storm clouds with copper-amber undersides, soft ground bounce for metallic armor fill,
-    // and balanced solar corona behind the North Apse.
-    let zenith_sky = Vec3::new(0.085, 0.145, 0.30);
-    let mid_sky = Vec3::new(0.175, 0.24, 0.41);
-    let horizon_sky = Vec3::new(0.30, 0.26, 0.33);
-    let dusk_gold = Vec3::new(1.55, 0.72, 0.28);
-    let ground_col = Vec3::new(0.088, 0.095, 0.128);
-    let hdri_grade = Vec3::new(0.90, 0.98, 1.30);
-    let c_dark = Vec3::new(0.068, 0.086, 0.142);
 
     for y in 0..face_size {
         let v = (y as f32 + 0.5) * inv_size - 1.0;
         for x in 0..face_size {
             let u = (x as f32 + 0.5) * inv_size - 1.0;
             let dir = cubemap_face_dir(face, u, v);
-            let elev = dir.y;
-            let sun_dot = dir.dot(sun_dir).clamp(-1.0, 1.0);
-            let sun_pos = sun_dot.max(0.0);
-
-            let sky_base = if elev >= 0.0 {
-                let z_t = elev.powf(0.52);
-                let one_minus = 1.0 - elev;
-                let h_t = one_minus * one_minus * one_minus;
-                mid_sky.lerp(zenith_sky, z_t).lerp(horizon_sky, h_t)
-            } else {
-                let g_t = (-elev * 4.5).clamp(0.0, 1.0);
-                horizon_sky.lerp(ground_col, g_t)
-            };
-
-            let hdri_sky_mask = ((elev - 0.06) * (1.0 / 0.14)).clamp(0.0, 1.0);
-            let mut col = if hdri_sky_mask > 0.0 {
-                let raw = sample_equirect_rgba32f_unchecked(
-                    data,
-                    width,
-                    height,
-                    dir,
-                    HDRI_AZIMUTH_ALIGN_RAD,
-                );
-                let hdri_graded = raw.min(Vec3::splat(3.2)) * hdri_grade;
-                sky_base.lerp(sky_base * 0.45 + hdri_graded * 0.52, hdri_sky_mask)
-            } else {
-                sky_base
-            };
-
-            if elev > 0.01 {
-                let horizon_fade = ((elev - 0.01) * (1.0 / 0.16)).clamp(0.0, 1.0);
-                let cp = Vec3::new(dir.x * 2.7, dir.y * 5.4, dir.z * 2.7);
-                let c1 = value_noise_3d(cp + Vec3::new(1.4, 0.3, -2.1));
-                let c2 = value_noise_3d(cp * 2.2 + Vec3::new(-3.7, 2.1, 4.3));
-                let c3 = value_noise_3d(cp * 4.3 + Vec3::new(5.1, -1.9, -2.7));
-                let cloud = ((c1 * 0.56 + c2 * 0.30 + c3 * 0.14 - 0.40) * 2.6).clamp(0.0, 1.0);
-                let c_lit = Vec3::new(0.40, 0.38, 0.46)
-                    + Vec3::new(1.65, 0.72, 0.24) * (sun_pos * sun_pos * sun_pos);
-                let edge_lit = ((c2 * 0.8 + c3 * 0.5) - 0.24).clamp(0.0, 1.0);
-                let c_col = c_dark.lerp(c_lit, edge_lit * (0.38 + 0.62 * sun_pos));
-                col = col.lerp(c_col, cloud * 0.72 * horizon_fade);
-            }
-
-            let hb_x = elev * 5.2;
-            let horizon_band = (-(hb_x * hb_x)).exp();
-            let sun_hemi_lin = (sun_dot * 0.5 + 0.5).clamp(0.0, 1.0);
-            let sun_hemi_pow = sun_hemi_lin * sun_hemi_lin * sun_hemi_lin;
-            col += dusk_gold * horizon_band * (0.05 + 0.68 * sun_hemi_pow);
-
-            let sp2 = sun_pos * sun_pos;
-            let sp4 = sp2 * sp2;
-            let sp8 = sp4 * sp4;
-            let sp64 = {
-                let sp16 = sp8 * sp8;
-                let sp32 = sp16 * sp16;
-                sp32 * sp32
-            };
-            let sun_disc = ((sun_dot - 0.9974) * (1.0 / 0.0016)).clamp(0.0, 1.0);
-            col += Vec3::new(1.04, 0.60, 0.25) * (sp8 * 0.58 + sp64 * 2.4);
-            col += Vec3::new(7.8, 5.2, 2.6) * sun_disc;
-
-            push_rgba32f_bytes(
-                &mut bytes,
-                [col.x.max(0.0), col.y.max(0.0), col.z.max(0.0), 1.0],
-            );
+            let sky =
+                sample_equirect_rgba32f_unchecked(data, width, height, dir, HDRI_AZIMUTH_ALIGN_RAD);
+            // The image mirrors the sky below the horizon; real ground sends back far less.
+            let ground = 1.0 - 0.45 * (-dir.y * 5.0).clamp(0.0, 1.0);
+            let col = sky * HDRI_GRADE * ground;
+            push_rgba32f_bytes(&mut bytes, [col.x, col.y, col.z, 1.0]);
         }
     }
 
