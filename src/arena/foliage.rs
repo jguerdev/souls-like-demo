@@ -112,19 +112,49 @@ fn hash_f(x: u32, y: u32) -> f32 {
     ((n ^ (n >> 16)) & 0xFFFF) as f32 / 65535.0
 }
 
-/// Generates a procedural pre-mipped `256x256` alpha-masked foliage texture pair (`albedo_rgba`,
+/// Column of the foliage atlas a card samples. Columns split only `u`, because the wind shader
+/// reads `v` as the distance from the root. `scripts/texture_composites.py` packs the same layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FoliageCard {
+    Grass,
+    Fern,
+    Ivy,
+}
+
+impl FoliageCard {
+    pub const ALL: [Self; 3] = [Self::Grass, Self::Fern, Self::Ivy];
+
+    /// `u` range `(left, right)` of this column.
+    pub fn u_range(self) -> (f32, f32) {
+        match self {
+            Self::Grass => (0.0, 0.5),
+            Self::Fern => (0.5, 0.75),
+            Self::Ivy => (0.75, 1.0),
+        }
+    }
+}
+
+/// Generates the fallback pre-mipped `512x256` foliage atlas ([`FoliageCard`] columns, roots at
+/// `v = 0`), an alpha-masked foliage texture pair (`albedo_rgba`,
 /// `tangent_normal`) depicting lush weathered dark-fantasy grass/fern/ivy blades with central
 /// midrib veins, subtle serrated edges, and rich olive-moss-to-amber-tip gradients.
 pub fn make_foliage_card_images() -> (Image, Image) {
     let size = 256_usize;
-    let mut albedo = vec![0_u8; size * size * 4];
-    let mut normal = vec![0_u8; size * size * 4];
+    let width = size * 2;
+    let mut albedo = vec![0_u8; width * size * 4];
+    let mut normal = vec![0_u8; width * size * 4];
 
     for y in 0..size {
-        // v = 0 at root (bottom), v = 1 at tip (top); Bevy UV y=0 is top of image so flip!
-        let v = 1.0 - (y as f32 + 0.5) / size as f32;
-        for x in 0..size {
-            let u = (x as f32 + 0.5) / size as f32;
+        // The first image row is v = 0, the root.
+        let v = (y as f32 + 0.5) / size as f32;
+        for x in 0..width {
+            let atlas_u = (x as f32 + 0.5) / width as f32;
+            let (u0, u1) = FoliageCard::ALL
+                .map(FoliageCard::u_range)
+                .into_iter()
+                .find(|&(_, u1)| atlas_u < u1)
+                .unwrap_or((0.0, 1.0));
+            let u = (atlas_u - u0) / (u1 - u0);
             // 11 slender, gracefully arching dark-fantasy grass blades & serrated leaflets
             let mut best_alpha = 0.0_f32;
             let mut best_rib = 0.0_f32;
@@ -180,7 +210,7 @@ pub fn make_foliage_card_images() -> (Image, Image) {
             let rgb =
                 (base * (0.92 + best_rib * 0.22 - shade_var + grain)).clamp(Vec3::ZERO, Vec3::ONE);
 
-            let idx = (y * size + x) * 4;
+            let idx = (y * width + x) * 4;
             albedo[idx] = (rgb.x * 255.0) as u8;
             albedo[idx + 1] = (rgb.y * 255.0) as u8;
             albedo[idx + 2] = (rgb.z * 255.0) as u8;
@@ -197,7 +227,7 @@ pub fn make_foliage_card_images() -> (Image, Image) {
     let make_img = |data: Vec<u8>, fmt: TextureFormat, is_norm: bool| -> Image {
         let mut img = Image::new(
             Extent3d {
-                width: size as u32,
+                width: width as u32,
                 height: size as u32,
                 depth_or_array_layers: 1,
             },
@@ -335,6 +365,7 @@ pub fn build_grass_tuft_mesh(radius: f32, height: f32, blade_cards: usize, seed:
     let mut normals: Vec<[f32; 3]> = Vec::with_capacity(cards * 6);
     let mut uvs: Vec<[f32; 2]> = Vec::with_capacity(cards * 6);
     let mut indices: Vec<u32> = Vec::with_capacity(cards * 12);
+    let (u0, u1) = FoliageCard::Grass.u_range();
     let s = seed as f32 * 1.73;
 
     for i in 0..cards {
@@ -383,12 +414,12 @@ pub fn build_grass_tuft_mesh(radius: f32, height: f32, blade_cards: usize, seed:
 
         normals.extend_from_slice(&[n; 6]);
         uvs.extend_from_slice(&[
-            [0.0, 0.0],
-            [1.0, 0.0],
-            [0.0, 0.52],
-            [1.0, 0.52],
-            [0.0, 1.0],
-            [1.0, 1.0],
+            [u0, 0.0],
+            [u1, 0.0],
+            [u0, 0.52],
+            [u1, 0.52],
+            [u0, 1.0],
+            [u1, 1.0],
         ]);
         indices.extend_from_slice(&[
             base,
@@ -424,6 +455,7 @@ pub fn build_withered_fern_mesh(radius: f32, height: f32, fronds: usize, seed: u
     let mut normals: Vec<[f32; 3]> = Vec::with_capacity(count * 8);
     let mut uvs: Vec<[f32; 2]> = Vec::with_capacity(count * 8);
     let mut indices: Vec<u32> = Vec::with_capacity(count * 18);
+    let (u0, u1) = FoliageCard::Fern.u_range();
     let s = seed as f32 * 2.11;
 
     for i in 0..count {
@@ -452,7 +484,7 @@ pub fn build_withered_fern_mesh(radius: f32, height: f32, fronds: usize, seed: u
             positions.push([ox * r - tx * w, y, oz * r - tz * w]);
             positions.push([ox * r + tx * w, y, oz * r + tz * w]);
             normals.extend_from_slice(&[n, n]);
-            uvs.extend_from_slice(&[[0.0, v], [1.0, v]]);
+            uvs.extend_from_slice(&[[u0, v], [u1, v]]);
         }
         for seg in 0..3_u32 {
             let r0 = base + seg * 2;
@@ -481,6 +513,7 @@ pub fn build_hanging_ivy_vine_mesh(width: f32, drop_len: f32, seed: u32) -> Mesh
     let mut normals: Vec<[f32; 3]> = Vec::new();
     let mut uvs: Vec<[f32; 2]> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
+    let (u0, u1) = FoliageCard::Ivy.u_range();
     let s = seed as f32 * 1.97;
 
     for st in 0..strands {
@@ -500,7 +533,7 @@ pub fn build_hanging_ivy_vine_mesh(width: f32, drop_len: f32, seed: u32) -> Mesh
             positions.push([x_wiggle - hw * w_scale, y, z_bow]);
             positions.push([x_wiggle + hw * w_scale, y, z_bow]);
             normals.extend_from_slice(&[n, n]);
-            uvs.extend_from_slice(&[[0.0, t], [1.0, t]]);
+            uvs.extend_from_slice(&[[u0, t], [u1, t]]);
         }
         for r in 0..segs as u32 {
             let r0 = base + r * 2;

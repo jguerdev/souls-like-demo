@@ -3,8 +3,9 @@
 Idempotent CC0 asset fetcher for Ashbound.
 
 Downloads:
-1. Poly Haven CC0 2K PBR textures (floor, pillars, metal) & dusk/moonlit HDRI
-   via the official Poly Haven REST API (https://api.polyhaven.com).
+1. Poly Haven CC0 PBR texture sources (into target/asset_sources/, packed afterwards by
+   optimize_textures.py) & dusk/moonlit HDRI via the official Poly Haven REST API
+   (https://api.polyhaven.com).
 2. Free CC0 rigged humanoid/knight GLB models (validated for glTF binary magic
    header and inspected for animation clip names).
 
@@ -20,9 +21,10 @@ import struct
 import sys
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-USER_AGENT = "AshboundPrototype/0.1 (CC0 Asset Fetcher)"
+USER_AGENT = "cc0-asset-fetcher/1.0"
 TIMEOUT_S = 25
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -64,56 +66,52 @@ def download_file(url: str, dest: Path, expected_magic: bytes | None = None) -> 
     return True
 
 
-def fetch_polyhaven_pbr(
-    candidates: list[str], out_subdir: str, prefer_res: str = "2k", force: bool = False
-) -> bool:
-    maps_to_fetch = {
-        "Diffuse": "diffuse",
-        "nor_gl": "normal",
-        "arm": "arm",
-        "Rough": "roughness",
-        "Displacement": "displacement",
-    }
-    for asset_id in candidates:
-        api_url = f"https://api.polyhaven.com/files/{asset_id}"
-        try:
-            manifest = http_get_json(api_url)
-        except Exception as exc:
-            print(f"[warn] Poly Haven lookup failed for {asset_id}: {exc}")
-            continue
+# Poly Haven texture sets packed by `optimize_textures.py`. Each entry names the Poly Haven asset
+# and the resolution to download. Sources stay out of git; only the packed KTX2 files ship.
+TEXTURE_SOURCES: dict[str, str] = {
+    "cobblestone_floor_08": "4k",
+    "mossy_stone_wall": "2k",
+    "seaside_rock": "2k",
+    "rust_coarse_01": "2k",
+    "rough_linen": "2k",
+    "brown_leather": "2k",
+    "fine_grained_wood": "2k",
+    "fern_02": "2k",
+    "grass_medium_02": "2k",
+    "nettle_plant": "2k",
+}
+SOURCE_DIR = ROOT_DIR / "target" / "asset_sources"
+SOURCE_MAPS = {
+    "Diffuse": "diffuse",
+    "dry_diff": "dry",
+    "nor_gl": "normal",
+    "arm": "arm",
+    "Alpha": "alpha",
+}
 
-        fetched_any = False
-        for ph_key, local_stem in maps_to_fetch.items():
-            channel = manifest.get(ph_key)
-            if not isinstance(channel, dict):
-                continue
-            # Keep displacement at 2k for fast parallax lookup; fetch diffuse/normal/arm at prefer_res
-            want_res = "2k" if ph_key == "Displacement" else prefer_res
-            res_map = channel.get(want_res) or channel.get("2k") or channel.get("1k")
-            if not isinstance(res_map, dict):
-                continue
-            # Prefer jpg for 4k diffuse/arm (compact & fast to load) or png when available
-            ext_order = ("jpg", "png") if want_res == "4k" and ph_key == "Diffuse" else ("png", "jpg")
-            chosen_ext = None
-            chosen_url = None
-            for ext in ext_order:
-                entry = res_map.get(ext)
-                if isinstance(entry, dict) and entry.get("url"):
-                    chosen_ext = ext
-                    chosen_url = entry["url"]
-                    break
-            if not chosen_url or not chosen_ext:
-                continue
-            dest = TEX_DIR / out_subdir / f"{local_stem}.{chosen_ext}"
-            if force and dest.exists():
-                dest.unlink()
-            if download_file(chosen_url, dest):
-                fetched_any = True
-        if fetched_any:
-            print(f"[info] Poly Haven PBR '{asset_id}' -> assets/textures/{out_subdir}/")
-            return True
-    print(f"[warn] Could not fetch PBR set for {out_subdir}; procedural fallback will be used.")
-    return False
+
+def fetch_texture_source(asset_id: str, resolution: str) -> bool:
+    """Downloads one Poly Haven texture set into target/asset_sources/<asset_id>/."""
+    try:
+        manifest = http_get_json(f"https://api.polyhaven.com/files/{asset_id}")
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        print(f"[warn] Poly Haven lookup failed for {asset_id}: {exc}")
+        return False
+    wanted = dict(SOURCE_MAPS)
+    if asset_id == "cobblestone_floor_08":
+        wanted["Displacement"] = "depth"
+    ok = True
+    for channel, stem in wanted.items():
+        resolutions = manifest.get(channel)
+        if not isinstance(resolutions, dict):
+            continue
+        formats = resolutions.get(resolution) or resolutions.get("2k") or {}
+        entry = formats.get("png") or formats.get("jpg")
+        if not entry:
+            continue
+        suffix = Path(entry["url"]).suffix
+        ok &= download_file(entry["url"], SOURCE_DIR / asset_id / f"{stem}{suffix}")
+    return ok
 
 
 def fetch_polyhaven_hdri(candidates: list[str], out_name: str) -> bool:
@@ -226,9 +224,10 @@ def verify_voice_assets() -> None:
 
 def main() -> int:
     print("=== Ashbound CC0 Asset Fetcher ===")
-    fetch_polyhaven_pbr(["cobblestone_floor_08", "stone_tiles_02"], "floor", prefer_res="4k")
-    fetch_polyhaven_pbr(["mossy_stone_wall", "castle_brick_broken_06"], "pillars", prefer_res="2k")
-    fetch_polyhaven_pbr(["metal_plate", "rusty_metal_02"], "metal", prefer_res="2k")
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        fetched = list(pool.map(lambda item: fetch_texture_source(*item), TEXTURE_SOURCES.items()))
+    if all(fetched):
+        print("[info] Run scripts/optimize_textures.py to pack the sources into assets/textures/")
     fetch_polyhaven_hdri(["kloppenheim_02", "moonless_golf"], "dusk_sky")
     fetch_cc0_models()
     verify_voice_assets()

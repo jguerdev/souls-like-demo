@@ -661,11 +661,11 @@ pub fn build_brazier_basin_mesh() -> Mesh {
 }
 
 /// Builds a subdivided concentric-ring circular stone disc with distortion-free world-space
-/// planar UVs (one 4K tile per `4.2m x 4.2m`) and exact uniform world tangents so 4K Poly Haven
+/// planar UVs (one tile per `WORLD_STONE_TILE_M`, like the masonry around it) and exact uniform world tangents so 4K Poly Haven
 /// normal maps, AO/roughness maps, and Relief Parallax depth maps render crisply across the arena.
 pub fn build_sanctuary_floor_disc_mesh(radius: f32, height: f32, segments: usize) -> Mesh {
     let rings = 16_usize;
-    let tile_meters = 4.2_f32;
+    let tile_meters = WORLD_STONE_TILE_M;
     let mut positions: Vec<[f32; 3]> = Vec::new();
     let mut normals: Vec<[f32; 3]> = Vec::new();
     let mut uvs: Vec<[f32; 2]> = Vec::new();
