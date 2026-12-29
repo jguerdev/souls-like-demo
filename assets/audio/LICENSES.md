@@ -1,5 +1,7 @@
 # Voice & Audio Asset Licenses (`assets/audio/`)
 
+Sound effects in `sfx/` are recordings released as CC0; see [Sound effects](#sound-effects-assetsaudiosfx).
+
 All human combat vocalizations and cutscene dialogue audio files in `assets/audio/voice/` are sourced from **CC0 1.0 Universal (Public Domain)** real human vocal recordings and bespoke dialogue voice audio produced for *Ashbound*.
 
 ## Shipped Runtime Voice Assets (`assets/audio/voice/`)
@@ -26,3 +28,27 @@ All human combat vocalizations and cutscene dialogue audio files in `assets/audi
    - **URL:** https://opengameart.org/content/grunts-male-death-and-pain
    - **File:** `https://opengameart.org/sites/default/files/death%20pain%20grunts.wav`
    - **License:** CC0 1.0 Universal (Public Domain)
+
+## Sound effects (`assets/audio/sfx/`)
+
+`scripts/build_sounds.py` downloads these recordings, layers and trims them, and writes the WAV files
+(44.1 kHz, mono, 16-bit). All of them are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/),
+checked on each source page. The mixes are CC0 as well.
+
+| Pack on OpenGameArt | Author | Used for |
+| :--- | :--- | :--- |
+| [Fantasy Weapons and Apparel SFX Library](https://opengameart.org/content/fantasy-weapons-and-apparel-sfx-library) | Vehicle (Jan Schupke) | Sword clashes and scrapes, boots, buckles, and the healing tone |
+| [Swish - bamboo stick weapon swhoshes](https://opengameart.org/content/swish-bamboo-stick-weapon-swhoshes) | qubodup | Weapon swings |
+| [33 metal clang sounds from cast iron pans](https://opengameart.org/content/33-metal-clang-sounds-cast-iron-pans) | bart | Weight of armor hits and parries |
+| [RPG Sound Pack](https://opengameart.org/content/rpg-sound-pack) | artisticdude | Mail, light armor, and cloth |
+| [80 CC0 RPG SFX](https://opengameart.org/content/80-cc0-rpg-sfx) | rubberduck | Blades, metal, stones, and fire bursts |
+| [75 CC0 breaking / falling / hit sfx](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) | rubberduck | Breaking rock and falling metal |
+| [Fantozzi's Footsteps](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) | Fantozzi | Footsteps on stone |
+| [8 wet squish, slurp impacts](https://opengameart.org/content/8-wet-squish-slurp-impacts) | Independent.nu | Wounds |
+| [10 Impact/Shield Blocks](https://opengameart.org/content/10-impactshield-blocks) | StarNinjas | Body impacts |
+| [Thwack Sounds](https://opengameart.org/content/thwack-sounds) | AntumDeluge | Body impacts and Vaelor's steps |
+| [Muffled Distant Explosion](https://opengameart.org/content/muffled-distant-explosion) | NenadSimic | Low end of heavy impacts |
+| [Cave In](https://opengameart.org/content/cave-in) | StarNinjas | Shattering ground |
+| [Flare ignition](https://opengameart.org/content/flare-ignition) | qubodup | Sword igniting (a sped-up match) |
+| [Fireplace Sound loop](https://opengameart.org/content/fireplace-sound-loop) | PagDev | Brazier fires |
+| [Storm Arwen 2022](https://opengameart.org/content/storm-arwen-2022) | Tsorthan Grove | Wind |

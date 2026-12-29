@@ -16,6 +16,8 @@ blender -b --factory-startup -P scripts/build_environment_models.py
 ```
 Model sources and licenses are in [`assets/models/environment/LICENSES.md`](assets/models/environment/LICENSES.md).
 
+The sound effects are mixed from CC0 recordings listed in [`assets/audio/LICENSES.md`](assets/audio/LICENSES.md), and fall back to synthesized ones. `python3 scripts/build_sounds.py` rebuilds them (needs `numpy`, `ffmpeg`, and `bsdtar`).
+
 ### 2. Play (Fast Incremental Link with `lld` + `dev_dynamic`)
 ```bash
 cargo run --features dev_dynamic
