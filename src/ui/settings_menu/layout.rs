@@ -5,15 +5,24 @@ use crate::audio::AudioSettings;
 use crate::input::{BindableAction, KeyBindings};
 use crate::render::{Fsr3QualityMode, Fsr3Supported};
 
+use super::dropdown::{spawn_dropdown, spawn_dropdown_backdrop};
 use super::state::{
-    DisplayModeChoice, GraphicsQuality, RESOLUTION_PRESETS, SettingsAction, SettingsMenuOverlay,
-    SettingsMenuPanel, SettingsMenuState, SettingsModalScrollBody, SettingsNodeSlot,
-    SettingsSection, SettingsSliderKind, SettingsTextSlot,
+    DisplayModeChoice, GraphicsQuality, RESOLUTION_PRESETS, SettingsAction, SettingsDropdown,
+    SettingsMenuOverlay, SettingsMenuPanel, SettingsMenuState, SettingsModalScrollBody,
+    SettingsNodeSlot, SettingsSection, SettingsSliderKind, SettingsTextSlot,
 };
 use super::systems::{
     on_settings_button_click, on_settings_button_out, on_settings_button_over, on_slider_drag,
     on_slider_drag_end, on_slider_drag_start, on_slider_pointer_press,
 };
+
+/// UI layers of the Settings menu. The FPS counter sits between the dimmed overlay and the panel,
+/// so it stays readable while its settings are being changed and never covers the panel.
+const OVERLAY_Z: i32 = 20;
+pub(in crate::ui) const FPS_COUNTER_Z: i32 = 21;
+const PANEL_Z: i32 = 22;
+pub(super) const DROPDOWN_BACKDROP_Z: i32 = 23;
+pub(super) const DROPDOWN_LIST_Z: i32 = 24;
 
 /// Spawns the modern glassmorphic sectioned `Esc` Settings modal (Hub landing view + dedicated
 /// Display, Graphics Quality, Audio, and Keybindings sub-pages).
@@ -33,7 +42,7 @@ pub(super) fn spawn_settings_menu(
         .spawn((
             Name::new("SettingsMenuOverlay"),
             SettingsMenuOverlay,
-            GlobalZIndex(20),
+            GlobalZIndex(OVERLAY_Z),
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
@@ -48,9 +57,11 @@ pub(super) fn spawn_settings_menu(
             Visibility::Hidden,
         ))
         .with_children(|root| {
+            spawn_dropdown_backdrop(root);
             root.spawn((
                 Name::new("SettingsMenuPanel"),
                 SettingsMenuPanel,
+                GlobalZIndex(PANEL_Z),
                 UiTransform::IDENTITY,
                 Node {
                     width: Val::Px(660.0),
@@ -574,6 +585,8 @@ fn spawn_display_section(
                     }
                 });
 
+            spawn_fps_counter_row(display, menu, pill_bg, pill_border, section_label_col);
+
             // Independent Live Scale Sliders: Settings Menu Scale & HUD / UI Scale
             spawn_scale_slider_row(
                 display,
@@ -615,6 +628,90 @@ fn spawn_display_section(
                 TextColor(Color::srgb(0.64, 0.66, 0.72)),
                 Pickable::IGNORE,
             ));
+        });
+}
+
+/// Spawns the FPS counter options: the on/off pair and the font size dropdown beside it.
+fn spawn_fps_counter_row(
+    parent: &mut ChildSpawnerCommands,
+    menu: &SettingsMenuState,
+    pill_bg: Color,
+    pill_border: Color,
+    section_label_col: Color,
+) {
+    let column = || Node {
+        flex_grow: 1.0,
+        flex_basis: Val::Px(0.0),
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(8.0),
+        ..default()
+    };
+    let heading = |text: &str| {
+        (
+            Text::new(text),
+            TextFont::from_font_size(12.0),
+            TextColor(section_label_col),
+            Pickable::IGNORE,
+        )
+    };
+
+    parent
+        .spawn(Node {
+            width: Val::Percent(100.0),
+            margin: UiRect::top(Val::Px(2.0)),
+            column_gap: Val::Px(10.0),
+            ..default()
+        })
+        .with_children(|row| {
+            row.spawn(column()).with_children(|col| {
+                col.spawn(heading("SHOW FPS"));
+                col.spawn(Node {
+                    column_gap: Val::Px(10.0),
+                    ..default()
+                })
+                .with_children(|pair| {
+                    for (show, label) in [(true, "On"), (false, "Off")] {
+                        pair.spawn((
+                            Name::new(format!("ShowFpsBtn_{show}")),
+                            SettingsAction::SetShowFps(show),
+                            Node {
+                                flex_grow: 1.0,
+                                flex_basis: Val::Px(0.0),
+                                padding: UiRect::axes(Val::Px(12.0), Val::Px(7.0)),
+                                border: UiRect::all(Val::Px(1.5)),
+                                border_radius: BorderRadius::all(Val::Px(8.0)),
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                            BackgroundColor(pill_bg),
+                            BorderColor::all(pill_border),
+                        ))
+                        .observe(on_settings_button_over)
+                        .observe(on_settings_button_out)
+                        .observe(on_settings_button_click)
+                        .with_children(|btn| {
+                            btn.spawn((
+                                Text::new(label),
+                                TextFont::from_font_size(13.0),
+                                TextColor(Color::srgb(0.94, 0.92, 0.88)),
+                                Pickable::IGNORE,
+                            ));
+                        });
+                    }
+                });
+            });
+
+            row.spawn(column()).with_children(|col| {
+                col.spawn(heading("FPS FONT SIZE"));
+                spawn_dropdown(
+                    col,
+                    SettingsDropdown::FpsFontSize,
+                    menu,
+                    pill_bg,
+                    pill_border,
+                );
+            });
         });
 }
 

@@ -21,9 +21,12 @@ pub struct DebugHudState {
     pub show_combat_feed: bool,
 }
 
+/// Distance of the `F3` panel from the top edge while the FPS counter is hidden.
+pub(super) const DEBUG_PANEL_TOP: Val = Val::Px(16.0);
+
 /// Marker for the top-right `F3` telemetry panel container.
 #[derive(Component)]
-struct DebugStatsPanel;
+pub(super) struct DebugStatsPanel;
 
 /// Marker for the `F3` telemetry text node.
 #[derive(Component)]
@@ -66,7 +69,7 @@ fn spawn_debug_hud(mut commands: Commands) {
             UiTransform::IDENTITY,
             Node {
                 position_type: PositionType::Absolute,
-                top: Val::Px(16.0),
+                top: DEBUG_PANEL_TOP,
                 right: Val::Px(16.0),
                 padding: UiRect::all(Val::Px(12.0)),
                 border: UiRect::all(Val::Px(1.0)),

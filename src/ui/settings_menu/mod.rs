@@ -1,9 +1,12 @@
+mod dropdown;
 mod layout;
 pub mod persistence;
 mod state;
 mod systems;
 
 use bevy::prelude::*;
+
+pub(super) use layout::FPS_COUNTER_Z;
 
 use crate::audio::{AudioSettings, TestAudioSoundMessage};
 use crate::input::KeyBindings;
@@ -13,10 +16,10 @@ pub use persistence::{
     load_settings_from_path, persist_runtime_settings, save_settings_to_path,
 };
 pub use state::{
-    DisplayModeChoice, GraphicsQuality, HUD_UI_SCALE_MAX, HUD_UI_SCALE_MIN, RESOLUTION_PRESETS,
-    SETTINGS_MENU_SCALE_MAX, SETTINGS_MENU_SCALE_MIN, SettingsAction, SettingsMenuPanel,
-    SettingsMenuState, SettingsSection, SettingsSliderKind, clamp_hud_ui_scale,
-    clamp_settings_menu_scale,
+    DisplayModeChoice, FpsFontSize, GraphicsQuality, HUD_UI_SCALE_MAX, HUD_UI_SCALE_MIN,
+    RESOLUTION_PRESETS, SETTINGS_MENU_SCALE_MAX, SETTINGS_MENU_SCALE_MIN, SettingsAction,
+    SettingsDropdown, SettingsMenuPanel, SettingsMenuState, SettingsSection, SettingsSliderKind,
+    clamp_hud_ui_scale, clamp_settings_menu_scale,
 };
 pub use systems::{
     capture_rebind_input, compute_effective_settings_menu_scale, toggle_settings_menu_on_escape,

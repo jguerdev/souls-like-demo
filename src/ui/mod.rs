@@ -1,4 +1,5 @@
 pub mod debug_hud;
+pub mod fps_counter;
 pub mod hud_icons;
 mod mob_bars;
 pub mod notice;
@@ -20,18 +21,19 @@ use crate::ui::notice::{spawn_checkpoint_notice, update_checkpoint_notice};
 use crate::world::encounter::BossEncounter;
 
 pub use debug_hud::{DebugHudPlugin, DebugHudState};
+pub use fps_counter::{FpsCounterPlugin, FpsCounterRoot, FpsCounterText};
 pub use hud_icons::{
     HUD_ICON_SIZE, HudEquipmentIcons, build_battleaxe_icon, build_heater_shield_icon,
     build_prayer_icon,
 };
 pub use settings_menu::{
-    DisplayModeChoice, GraphicsQuality, HUD_UI_SCALE_MAX, HUD_UI_SCALE_MIN, PersistedUserSettings,
-    RESOLUTION_PRESETS, SETTINGS_MENU_SCALE_MAX, SETTINGS_MENU_SCALE_MIN, SETTINGS_VERSION,
-    SettingsAction, SettingsMenuPanel, SettingsMenuPlugin, SettingsMenuState, SettingsSection,
-    SettingsSliderKind, UserSettingsPersistence, capture_rebind_input, clamp_hud_ui_scale,
-    clamp_settings_menu_scale, compute_effective_settings_menu_scale, default_user_settings_path,
-    load_settings_from_path, persist_runtime_settings, save_settings_to_path,
-    toggle_settings_menu_on_escape,
+    DisplayModeChoice, FpsFontSize, GraphicsQuality, HUD_UI_SCALE_MAX, HUD_UI_SCALE_MIN,
+    PersistedUserSettings, RESOLUTION_PRESETS, SETTINGS_MENU_SCALE_MAX, SETTINGS_MENU_SCALE_MIN,
+    SETTINGS_VERSION, SettingsAction, SettingsDropdown, SettingsMenuPanel, SettingsMenuPlugin,
+    SettingsMenuState, SettingsSection, SettingsSliderKind, UserSettingsPersistence,
+    capture_rebind_input, clamp_hud_ui_scale, clamp_settings_menu_scale,
+    compute_effective_settings_menu_scale, default_user_settings_path, load_settings_from_path,
+    persist_runtime_settings, save_settings_to_path, toggle_settings_menu_on_escape,
 };
 
 /// Marks any non-settings gameplay or debug HUD root that scales with
@@ -221,7 +223,7 @@ pub struct HudPlugin;
 
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((DebugHudPlugin, SettingsMenuPlugin))
+        app.add_plugins((DebugHudPlugin, FpsCounterPlugin, SettingsMenuPlugin))
             .add_systems(Startup, (spawn_souls_hud, spawn_checkpoint_notice))
             .add_systems(
                 Update,

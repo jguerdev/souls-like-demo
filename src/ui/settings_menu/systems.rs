@@ -42,9 +42,10 @@ use bevy::image::ImageSampler;
 use super::persistence::{UserSettingsPersistence, persist_runtime_settings};
 use super::state::{
     ActiveSliderDrag, DisplayModeChoice, GraphicsQuality, RESOLUTION_PRESETS,
-    SETTINGS_MENU_SCALE_MAX, SETTINGS_MENU_SCALE_MIN, SettingsAction, SettingsMenuOverlay,
-    SettingsMenuPanel, SettingsMenuState, SettingsModalScrollBody, SettingsNodeSlot,
-    SettingsSection, SettingsSliderKind, SettingsTextSlot, clamp_settings_menu_scale,
+    SETTINGS_MENU_SCALE_MAX, SETTINGS_MENU_SCALE_MIN, SettingsAction, SettingsDropdown,
+    SettingsMenuOverlay, SettingsMenuPanel, SettingsMenuState, SettingsModalScrollBody,
+    SettingsNodeSlot, SettingsSection, SettingsSliderKind, SettingsTextSlot,
+    clamp_settings_menu_scale,
 };
 
 /// Resolves initial FSR 3.1 mode (honoring CLI `--fsr3` override, else persisted settings, else
@@ -64,6 +65,12 @@ pub(super) fn initialize_default_fsr3_mode(
             "settings_display" => {
                 menu.open = true;
                 menu.active_section = SettingsSection::Display;
+            }
+            "settings_dropdown" => {
+                menu.open = true;
+                menu.active_section = SettingsSection::Display;
+                menu.show_fps = true;
+                menu.toggle_dropdown(SettingsDropdown::FpsFontSize);
             }
             "settings_graphics" => {
                 menu.open = true;
@@ -271,7 +278,7 @@ pub(super) fn scroll_settings_modal_body(
     mut wheel_reader: MessageReader<MouseWheel>,
     mut body_q: Query<(&mut ScrollPosition, &ComputedNode), With<SettingsModalScrollBody>>,
 ) {
-    if !menu.open {
+    if !menu.open || menu.open_dropdown.is_some() {
         wheel_reader.clear();
         return;
     }
@@ -424,6 +431,12 @@ pub(super) fn on_settings_button_click(
                 vsync = enabled,
                 "Updated VSync setting from Settings menu"
             );
+        }
+        SettingsAction::SetShowFps(_) | SettingsAction::SetFpsFontSize(_) => {
+            changed = p.menu.apply_fps_action(*action);
+        }
+        SettingsAction::ToggleDropdown(dropdown) => {
+            p.menu.toggle_dropdown(dropdown);
         }
         SettingsAction::SettingsMenuScaleDelta(_) | SettingsAction::HudUiScaleDelta(_) => {
             changed = p.menu.apply_scale_action(*action);
@@ -614,6 +627,20 @@ pub(super) fn handle_settings_keyboard_navigation(
     mut window_q: Query<&mut Window, With<PrimaryWindow>>,
 ) {
     if !menu.open || menu.listening_for.is_some() {
+        return;
+    }
+
+    if menu.open_dropdown.is_some() {
+        if keys.any_just_pressed([KeyCode::ArrowUp, KeyCode::KeyW]) {
+            menu.step_dropdown_highlight(-1);
+        } else if keys.any_just_pressed([KeyCode::ArrowDown, KeyCode::KeyS]) {
+            menu.step_dropdown_highlight(1);
+        } else if keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])
+            && let Some(action) = menu.hovered
+            && menu.apply_fps_action(action)
+        {
+            persist_runtime_settings(persistence.as_deref(), &menu, &audio, &keybinds);
+        }
         return;
     }
 
@@ -1246,6 +1273,18 @@ pub(super) fn sync_settings_menu_ui_and_pause(
                     node.display = target;
                 }
             }
+            SettingsNodeSlot::DropdownBackdrop | SettingsNodeSlot::DropdownList(_) => {
+                let shown = match *slot {
+                    SettingsNodeSlot::DropdownList(dropdown) => {
+                        menu.open_dropdown == Some(dropdown)
+                    }
+                    _ => menu.open_dropdown.is_some(),
+                };
+                let target = if shown { Display::Flex } else { Display::None };
+                if node.display != target {
+                    node.display = target;
+                }
+            }
             SettingsNodeSlot::SettingsMenuScaleFillBar => {
                 let pct = SettingsSliderKind::SettingsMenuScale
                     .value_to_norm(menu.settings_menu_scale)
@@ -1316,6 +1355,7 @@ pub(super) fn sync_settings_menu_ui_and_pause(
                 vsync_str,
                 audio_short
             ),
+            SettingsTextSlot::DropdownValue(dropdown) => dropdown.selected_label(&menu).to_string(),
             SettingsTextSlot::SubpageTitle => menu.active_section.title().to_string(),
             SettingsTextSlot::HubSummary(sec) => match sec {
                 SettingsSection::Display => {
@@ -1353,6 +1393,9 @@ pub(super) fn sync_settings_menu_ui_and_pause(
             SettingsTextSlot::FooterHint => match menu.active_section {
                 SettingsSection::Hub => {
                     "Click a section to configure  ·  Changes auto-save  ·  Esc: Resume Game"
+                }
+                SettingsSection::Display if menu.open_dropdown.is_some() => {
+                    "Up/Down: Highlight  |  Enter: Select  |  Esc: Close List"
                 }
                 SettingsSection::Display => {
                     "Up/Down: Res  |  Left/Right: HUD Scale  |  [/]: Menu Scale  |  Esc: Back"
@@ -1448,6 +1491,9 @@ pub(super) fn sync_settings_menu_ui_and_pause(
             SettingsAction::Resolution(i) => i == menu.selected_resolution,
             SettingsAction::SetDisplayMode(m) => m == menu.display_mode,
             SettingsAction::SetVsync(v) => v == menu.vsync,
+            SettingsAction::SetShowFps(show) => show == menu.show_fps,
+            SettingsAction::SetFpsFontSize(size) => size == menu.fps_font_size,
+            SettingsAction::ToggleDropdown(dropdown) => menu.open_dropdown == Some(dropdown),
             SettingsAction::ToggleMute => audio.muted,
             SettingsAction::StartRebind(a) => menu.listening_for == Some(a),
             SettingsAction::OpenSection(_)
@@ -1469,6 +1515,9 @@ pub(super) fn sync_settings_menu_ui_and_pause(
             | SettingsAction::Resolution(_)
             | SettingsAction::SetDisplayMode(_)
             | SettingsAction::SetVsync(_)
+            | SettingsAction::SetShowFps(_)
+            | SettingsAction::SetFpsFontSize(_)
+            | SettingsAction::ToggleDropdown(_)
             | SettingsAction::ToggleMute => {
                 if is_selected {
                     (

@@ -12,8 +12,8 @@ use crate::input::KeyBindings;
 use crate::render::Fsr3QualityMode;
 
 use super::state::{
-    DisplayModeChoice, GraphicsQuality, RESOLUTION_PRESETS, SettingsMenuState, clamp_hud_ui_scale,
-    clamp_settings_menu_scale,
+    DisplayModeChoice, FpsFontSize, GraphicsQuality, RESOLUTION_PRESETS, SettingsMenuState,
+    clamp_hud_ui_scale, clamp_settings_menu_scale,
 };
 
 /// Schema version written into persisted `settings.ron` files for forward compatibility.
@@ -28,6 +28,8 @@ pub struct PersistedUserSettings {
     pub resolution_height: u32,
     pub display_mode: DisplayModeChoice,
     pub vsync: bool,
+    pub show_fps: bool,
+    pub fps_font_size: FpsFontSize,
     pub settings_menu_scale: f32,
     pub hud_ui_scale: f32,
     pub graphics_quality: GraphicsQuality,
@@ -48,6 +50,8 @@ impl Default for PersistedUserSettings {
             resolution_height: default_h,
             display_mode: DisplayModeChoice::Windowed,
             vsync: true,
+            show_fps: false,
+            fps_font_size: FpsFontSize::Medium,
             settings_menu_scale: 1.0,
             hud_ui_scale: 1.0,
             graphics_quality: GraphicsQuality::High,
@@ -120,6 +124,8 @@ impl PersistedUserSettings {
             resolution_height: h,
             display_mode: menu.display_mode,
             vsync: menu.vsync,
+            show_fps: menu.show_fps,
+            fps_font_size: menu.fps_font_size,
             settings_menu_scale: clamp_settings_menu_scale(menu.settings_menu_scale),
             hud_ui_scale: clamp_hud_ui_scale(menu.hud_ui_scale),
             graphics_quality: menu.graphics_quality,
@@ -138,6 +144,8 @@ impl PersistedUserSettings {
             selected_resolution: self.resolution_preset_index(),
             display_mode: self.display_mode,
             vsync: self.vsync,
+            show_fps: self.show_fps,
+            fps_font_size: self.fps_font_size,
             settings_menu_scale: clamp_settings_menu_scale(self.settings_menu_scale),
             hud_ui_scale: clamp_hud_ui_scale(self.hud_ui_scale),
             graphics_quality: self.graphics_quality,

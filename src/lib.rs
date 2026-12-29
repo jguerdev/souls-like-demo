@@ -122,6 +122,7 @@ pub fn build_windowed_app(config: RunConfig) -> App {
         || config.height.is_some()
         || config.quality.is_some()
         || config.no_vsync
+        || config.show_fps
         || config.fullscreen;
     let interactive = config.smoke_frames.is_none() && config.screenshot_frame.is_none();
     let (mut persisted, persistence) = if interactive {
@@ -151,6 +152,9 @@ pub fn build_windowed_app(config: RunConfig) -> App {
     }
     if config.no_vsync {
         persisted.vsync = false;
+    }
+    if config.show_fps {
+        persisted.show_fps = true;
     }
     if config.fullscreen {
         persisted.display_mode = DisplayModeChoice::BorderlessFullscreen;
