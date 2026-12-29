@@ -69,15 +69,10 @@ pub(crate) fn spawn_articulated_rigs(
     boss_q: Query<Entity, (With<BossVaelor>, Without<ArticulatedRig>)>,
     mob_q: Query<Entity, (With<Mob>, Without<ArticulatedRig>)>,
 ) {
-    let metal_diff = assets
+    let metal_norm = assets
         .arena_mats
         .as_ref()
-        .and_then(|m| m.metal_diffuse_tex.clone());
-    let metal_norm = assets.arena_mats.as_ref().and_then(|m| {
-        m.metal_normal_tex
-            .clone()
-            .or_else(|| Some(m.hammered_metal_normal.clone()))
-    });
+        .map(|m| m.hammered_metal_normal.clone());
     let cloth_norm = assets
         .arena_mats
         .as_ref()
@@ -93,7 +88,6 @@ pub(crate) fn spawn_articulated_rigs(
         let rig = build_knight_rig(
             &mut commands,
             &mut assets,
-            metal_diff.clone(),
             metal_norm.clone(),
             cloth_norm.clone(),
             leather_norm.clone(),
@@ -111,7 +105,6 @@ pub(crate) fn spawn_articulated_rigs(
         let rig = build_knight_rig(
             &mut commands,
             &mut assets,
-            metal_diff.clone(),
             metal_norm.clone(),
             cloth_norm.clone(),
             leather_norm.clone(),
@@ -125,7 +118,6 @@ pub(crate) fn spawn_articulated_rigs(
         let rig = build_knight_rig(
             &mut commands,
             &mut assets,
-            metal_diff.clone(),
             metal_norm.clone(),
             cloth_norm.clone(),
             leather_norm.clone(),
@@ -154,7 +146,6 @@ const BOSS_RIG_SCALE: f32 = 1.66;
 fn build_knight_rig(
     commands: &mut Commands,
     assets: &mut FallbackRigAssets,
-    metal_diff: Option<Handle<Image>>,
     metal_norm: Option<Handle<Image>>,
     cloth_norm: Option<Handle<Image>>,
     leather_norm: Option<Handle<Image>>,
@@ -185,7 +176,6 @@ fn build_knight_rig(
         } else {
             Color::srgb(0.72, 0.75, 0.80)
         },
-        base_color_texture: metal_diff.clone(),
         normal_map_texture: metal_norm.clone(),
         metallic_roughness_texture: Some(armor_orm.clone()),
         occlusion_texture: Some(armor_orm.clone()),
@@ -218,7 +208,6 @@ fn build_knight_rig(
         } else {
             Color::srgb(0.86, 0.71, 0.34)
         },
-        base_color_texture: metal_diff.clone(),
         normal_map_texture: metal_norm.clone(),
         metallic_roughness_texture: Some(armor_orm.clone()),
         metallic: 0.94,
@@ -280,7 +269,6 @@ fn build_knight_rig(
         } else {
             Color::srgb(0.76, 0.79, 0.84)
         },
-        base_color_texture: metal_diff.clone(),
         normal_map_texture: metal_norm.clone(),
         metallic_roughness_texture: Some(blade_orm),
         emissive: LinearRgba::BLACK,
@@ -305,7 +293,6 @@ fn build_knight_rig(
     let shield_mat = if style == RigStyle::Paladin {
         Some(materials.add(StandardMaterial {
             base_color: Color::srgb(0.72, 0.75, 0.80),
-            base_color_texture: metal_diff,
             normal_map_texture: metal_norm,
             metallic_roughness_texture: Some(armor_orm),
             emissive: LinearRgba::BLACK,

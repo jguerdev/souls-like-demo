@@ -1,32 +1,31 @@
-use std::path::Path;
 use std::time::Instant;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::system::SystemParam;
-use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
+use bevy::image::{
+    CompressedImageFormatSupport, ImageAddressMode, ImageSampler, ImageSamplerDescriptor,
+};
 use bevy::math::Affine2;
 use bevy::pbr::{ExtendedMaterial, ParallaxMappingMethod};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use tracing::{info, warn};
 
-use crate::animation::gltf_rig::{BOSS_GLB_ASSET, PLAYER_GLB_ASSET};
 use crate::arena::foliage::{
     FoliageWindExtension, FoliageWindMaterial, FoliageWindUniform, make_foliage_card_images,
     make_tattered_banner_images,
 };
+use crate::arena::pbr_sets::{PbrTextureSet, load_texture};
 use crate::arena::{
     ArenaMaterials, BRAZIER_COUNT, BrazierFlameMaterial, BrazierFlameUniform, FogGateMaterial,
     SanctuaryStoneExtension, SanctuaryStoneMaterial, SanctuaryStoneUniform, SunbeamMaterial,
     SunbeamUniform,
 };
 
-/// Tracks loaded 2K/4K PBR images awaiting full mipmap-chain generation so high-res tiled stone
-/// and metal textures stay razor-sharp without moiré or aliasing at grazing angles.
-#[derive(Resource, Default)]
-pub(crate) struct PendingMipmapTextures {
-    pending: Vec<(Handle<Image>, bool)>, // (handle, is_normal_map)
-}
+/// Keeps the scanned dark rock a cool charcoal beside the paler limestone pillars.
+const DARK_STONE_TINT: Color = Color::linear_rgb(0.86, 0.94, 1.10);
+/// Darkens the orange rust scan to old, sooted wrought iron.
+const WROUGHT_IRON_TINT: Color = Color::linear_rgb(0.24, 0.50, 0.88);
 
 /// Tracks repeating PBR textures whose sampler `anisotropy_clamp` scales with [`GraphicsQuality`]
 /// (`1x` on Low, `4x` on Medium, `8x` on High/Ultra).
@@ -46,36 +45,36 @@ pub(crate) struct ArenaMaterialSetupParams<'w> {
     flame_materials: ResMut<'w, Assets<BrazierFlameMaterial>>,
     fog_gate_materials: ResMut<'w, Assets<FogGateMaterial>>,
     sunbeam_materials: ResMut<'w, Assets<SunbeamMaterial>>,
-    mip_queue: ResMut<'w, PendingMipmapTextures>,
+    formats: Option<Res<'w, CompressedImageFormatSupport>>,
     aniso_images: ResMut<'w, TrackedAnisotropyImages>,
 }
 
-/// Loads a tiled texture from `assets/<rel_path>` with repeating UV addressing and anisotropic
-/// trilinear filtering, returning `None` if the file does not exist on disk.
-pub fn load_repeating_texture(
-    asset_server: &AssetServer,
-    rel_path: &str,
-    is_srgb: bool,
-) -> Option<Handle<Image>> {
-    let disk_path = Path::new("assets").join(rel_path);
-    if !disk_path.exists() {
-        return None;
+impl ArenaMaterialSetupParams<'_> {
+    /// Loads a scanned texture set and tracks it for the anisotropy setting.
+    fn load_set(&mut self, folder: &str, address_mode: ImageAddressMode) -> Option<PbrTextureSet> {
+        let set = PbrTextureSet::load(
+            &self.asset_server,
+            self.formats.as_deref(),
+            folder,
+            address_mode,
+        );
+        match &set {
+            Some(set) => self.aniso_images.handles.extend(set.handles()),
+            None => warn!(target: "ashbound::assets", set = folder, "Using procedural fallback"),
+        }
+        set
     }
 
-    let handle = asset_server
-        .load_builder()
-        .with_settings(move |settings: &mut ImageLoaderSettings| {
-            settings.is_srgb = is_srgb;
-            settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-                address_mode_u: ImageAddressMode::Repeat,
-                address_mode_v: ImageAddressMode::Repeat,
-                address_mode_w: ImageAddressMode::Repeat,
-                anisotropy_clamp: 8,
-                ..ImageSamplerDescriptor::linear()
-            });
-        })
-        .load(rel_path.to_string());
-    Some(handle)
+    /// Adds generated fallback maps and tracks them for the anisotropy setting.
+    fn add_set(&mut self, diffuse: Image, normal: Image, arm: Image) -> PbrTextureSet {
+        let set = PbrTextureSet {
+            diffuse: self.images.add(diffuse),
+            normal: self.images.add(normal),
+            arm: self.images.add(arm),
+        };
+        self.aniso_images.handles.extend(set.handles());
+        set
+    }
 }
 
 /// Generates a shared tileable `256×256` RGBA8 pre-mipped procedural noise/weathering atlas
@@ -195,7 +194,8 @@ fn make_procedural_stone_image(base_rgb: [u8; 3], mortar_rgb: [u8; 3]) -> Image 
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
         address_mode_w: ImageAddressMode::Repeat,
-        ..default()
+        // The quality setting raises anisotropy later, and that needs linear filtering.
+        ..ImageSamplerDescriptor::linear()
     });
     img
 }
@@ -483,23 +483,6 @@ pub fn make_carved_basalt_ashlar_images() -> (Image, Image, Image) {
     )
 }
 
-/// Loads the first existing texture from `candidates` (preferring pre-mipped `.ktx2` before
-/// `.jpg`/`.png`) with repeating UV addressing and 8x anisotropic trilinear filtering, returning
-/// `(handle, needs_cpu_mipmaps)`.
-fn load_first_repeating_texture(
-    asset_server: &AssetServer,
-    candidates: &[&str],
-    is_srgb: bool,
-) -> Option<(Handle<Image>, bool)> {
-    for rel_path in candidates {
-        if let Some(h) = load_repeating_texture(asset_server, rel_path, is_srgb) {
-            let needs_mips = !rel_path.ends_with(".ktx2");
-            return Some((h, needs_mips));
-        }
-    }
-    None
-}
-
 /// Generates a full mipmap chain in-place for an `Rgba8Unorm` or `Rgba8UnormSrgb` 2D image
 /// (`2x2` box downsample, renormalizing tangent-space vectors when `is_normal_map` is `true`).
 pub fn generate_rgba8_mipmaps(img: &mut Image, is_normal_map: bool) -> bool {
@@ -604,117 +587,23 @@ pub fn generate_rgba8_mipmaps(img: &mut Image, is_normal_map: bool) -> bool {
     true
 }
 
-fn generate_next_pending_mipmap(
-    pending: &mut PendingMipmapTextures,
-    images: &mut Assets<Image>,
-) -> bool {
-    let Some(index) = pending
-        .pending
-        .iter()
-        .position(|(handle, _)| images.get(handle).is_some())
-    else {
-        return false;
-    };
-    let (handle, is_normal) = pending.pending.remove(index);
-    if let Some(mut img) = images.get_mut(&handle) {
-        generate_rgba8_mipmaps(&mut img, is_normal);
-    }
-    true
-}
-
-/// Generates full mip chains for queued 2K/4K PNG/JPG PBR textures incrementally, one per frame.
-pub(crate) fn generate_pending_texture_mipmaps(
-    mut pending: ResMut<PendingMipmapTextures>,
-    mut images: ResMut<Assets<Image>>,
-) {
-    generate_next_pending_mipmap(&mut pending, &mut images);
-}
-
-/// Returns `true` if either external character `.glb` is missing and thus the procedural fallback
-/// knight rig will need the optional `assets/textures/metal/` PBR maps.
-fn needs_fallback_metal_textures() -> bool {
-    let assets_dir = Path::new("assets");
-    !assets_dir.join(PLAYER_GLB_ASSET).exists() || !assets_dir.join(BOSS_GLB_ASSET).exists()
-}
-
-/// Builds and inserts [`ArenaMaterials`], preferring fetched 4K/2K Poly Haven PBR sets with
-/// packed ARM (`R=AO, G=Roughness, B=Metallic`), Relief Parallax depth mapping, custom world-space
-/// anti-tiling / rain-puddle / moss-grime [`SanctuaryStoneMaterial`], and full mipmaps.
+/// Builds and inserts [`ArenaMaterials`] from the scanned PBR sets in `assets/textures/`, using
+/// generated maps for any set that is missing. Stone goes through [`SanctuaryStoneMaterial`],
+/// which adds world-space variation, puddles, and moss.
 pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMaterialSetupParams) {
     let started = Instant::now();
     let noise_atlas = params.images.add(make_tileable_noise_atlas_image());
 
-    let mut queue_mip = |opt: &Option<(Handle<Image>, bool)>, is_normal: bool| {
-        if let Some((h, needs_mips)) = opt
-            && *needs_mips
-        {
-            params.mip_queue.pending.push((h.clone(), is_normal));
-        }
-    };
-
-    let floor_diff_loaded = load_first_repeating_texture(
-        &params.asset_server,
-        &[
-            "textures/floor/diffuse.ktx2",
-            "textures/floor/diffuse.jpg",
-            "textures/floor/diffuse.png",
-        ],
-        true,
-    );
-    let floor_norm_loaded = load_first_repeating_texture(
-        &params.asset_server,
-        &[
-            "textures/floor/normal.ktx2",
-            "textures/floor/normal.png",
-            "textures/floor/normal.jpg",
-        ],
-        false,
-    );
-    let floor_arm_loaded = load_first_repeating_texture(
-        &params.asset_server,
-        &[
-            "textures/floor/arm.ktx2",
-            "textures/floor/arm.png",
-            "textures/floor/arm.jpg",
-        ],
-        false,
-    );
-    let floor_depth_loaded = load_first_repeating_texture(
-        &params.asset_server,
-        &["textures/floor/depth.ktx2", "textures/floor/depth.png"],
-        false,
-    );
-    queue_mip(&floor_diff_loaded, false);
-    queue_mip(&floor_norm_loaded, true);
-    queue_mip(&floor_arm_loaded, false);
-
-    let floor_diff = floor_diff_loaded.map(|(h, _)| h);
-    let floor_norm = floor_norm_loaded.map(|(h, _)| h);
-    let floor_arm = floor_arm_loaded.map(|(h, _)| h);
-    let floor_depth = floor_depth_loaded.map(|(h, _)| h);
-
-    let floor_base = if let Some(diff) = floor_diff {
-        params.aniso_images.handles.push(diff.clone());
-        if let Some(ref h) = floor_norm {
-            params.aniso_images.handles.push(h.clone());
-        }
-        if let Some(ref h) = floor_arm {
-            params.aniso_images.handles.push(h.clone());
-        }
-        info!(
-            target: "ashbound::assets",
-            set = "floor",
-            has_arm = floor_arm.is_some(),
-            has_parallax = floor_depth.is_some(),
-            "Loaded 2K pre-mipped PBR cobblestone floor textures (ARM + Parallax + Rain Puddle Shader)"
-        );
-        StandardMaterial {
-            base_color: Color::srgb(0.56, 0.58, 0.63),
-            base_color_texture: Some(diff),
-            normal_map_texture: floor_norm,
-            metallic_roughness_texture: floor_arm.clone(),
-            occlusion_texture: floor_arm,
-            depth_map: floor_depth,
+    let floor_set = params.load_set("floor", ImageAddressMode::Repeat);
+    let floor_base = if let Some(set) = floor_set {
+        let mut base = StandardMaterial {
+            base_color: Color::srgb(0.51, 0.53, 0.58),
+            depth_map: load_texture(
+                &params.asset_server,
+                "textures/floor/depth.ktx2",
+                false,
+                ImageAddressMode::Repeat,
+            ),
             parallax_depth_scale: 0.024,
             parallax_mapping_method: ParallaxMappingMethod::Occlusion,
             perceptual_roughness: 0.92,
@@ -723,9 +612,10 @@ pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMat
             clearcoat: 0.0,
             clearcoat_perceptual_roughness: 0.48,
             ..default()
-        }
+        };
+        set.apply_to(&mut base, 1.0);
+        base
     } else {
-        warn!(target: "ashbound::assets", set = "floor", "Using procedural PBR floor fallback");
         let mut fallback_img = make_procedural_stone_image([78, 82, 90], [34, 37, 42]);
         generate_rgba8_mipmaps(&mut fallback_img, false);
         let fallback = params.images.add(fallback_img);
@@ -746,165 +636,112 @@ pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMat
         },
     });
 
-    let pillar_diff_loaded = load_first_repeating_texture(
-        &params.asset_server,
-        &[
-            "textures/pillars/diffuse.ktx2",
-            "textures/pillars/diffuse.png",
-            "textures/pillars/diffuse.jpg",
-        ],
-        true,
-    );
-    let pillar_norm_loaded = load_first_repeating_texture(
-        &params.asset_server,
-        &[
-            "textures/pillars/normal.ktx2",
-            "textures/pillars/normal.png",
-            "textures/pillars/normal.jpg",
-        ],
-        false,
-    );
-    let pillar_arm_loaded = load_first_repeating_texture(
-        &params.asset_server,
-        &[
-            "textures/pillars/arm.ktx2",
-            "textures/pillars/arm.png",
-            "textures/pillars/arm.jpg",
-        ],
-        false,
-    );
-    queue_mip(&pillar_diff_loaded, false);
-    queue_mip(&pillar_norm_loaded, true);
-    queue_mip(&pillar_arm_loaded, false);
-
-    let pillar_diff = pillar_diff_loaded.map(|(h, _)| h);
-    let pillar_norm = pillar_norm_loaded.map(|(h, _)| h);
-    let pillar_arm = pillar_arm_loaded.map(|(h, _)| h);
-
-    let (basalt_diff_img, basalt_norm_img, basalt_orm_img) = make_carved_basalt_ashlar_images();
-    let basalt_diff = params.images.add(basalt_diff_img);
-    let basalt_norm = params.images.add(basalt_norm_img);
-    let basalt_orm = params.images.add(basalt_orm_img);
-    params.aniso_images.handles.extend([
-        basalt_diff.clone(),
-        basalt_norm.clone(),
-        basalt_orm.clone(),
-    ]);
-
+    let mut dark_stone_base = StandardMaterial {
+        perceptual_roughness: 0.96,
+        metallic: 0.0,
+        reflectance: 0.44,
+        ..default()
+    };
+    if let Some(set) = params.load_set("dark_stone", ImageAddressMode::Repeat) {
+        dark_stone_base.base_color = DARK_STONE_TINT;
+        set.apply_to(&mut dark_stone_base, 1.0);
+    } else {
+        let (diffuse, normal, arm) = make_carved_basalt_ashlar_images();
+        dark_stone_base.base_color = Color::srgb(0.70, 0.73, 0.80);
+        params
+            .add_set(diffuse, normal, arm)
+            .apply_to(&mut dark_stone_base, 1.0);
+    }
     let dark_stone_mat = params.stone_materials.add(ExtendedMaterial {
-        base: StandardMaterial {
-            base_color: Color::srgb(0.70, 0.73, 0.80),
-            base_color_texture: Some(basalt_diff),
-            normal_map_texture: Some(basalt_norm),
-            metallic_roughness_texture: Some(basalt_orm.clone()),
-            occlusion_texture: Some(basalt_orm),
-            perceptual_roughness: 0.88,
-            metallic: 0.04,
-            reflectance: 0.44,
-            ..default()
-        },
+        base: dark_stone_base,
         extension: SanctuaryStoneExtension {
             params: SanctuaryStoneUniform::dark_stone_default(),
             noise_tex: noise_atlas.clone(),
         },
     });
 
-    let pillar_mat = if let Some(diff) = pillar_diff {
-        params.aniso_images.handles.push(diff.clone());
-        if let Some(ref h) = pillar_norm {
-            params.aniso_images.handles.push(h.clone());
-        }
-        if let Some(ref h) = pillar_arm {
-            params.aniso_images.handles.push(h.clone());
-        }
-        info!(
-            target: "ashbound::assets",
-            set = "pillars",
-            has_arm = pillar_arm.is_some(),
-            "Loaded 2K pre-mipped PBR pillar textures + carved dark-basalt ashlar trim"
-        );
-        params.stone_materials.add(ExtendedMaterial {
-            base: StandardMaterial {
-                base_color: Color::srgb(0.70, 0.72, 0.76),
-                base_color_texture: Some(diff),
-                normal_map_texture: pillar_norm,
-                metallic_roughness_texture: pillar_arm.clone(),
-                occlusion_texture: pillar_arm,
-                perceptual_roughness: 0.88,
-                metallic: 0.02,
-                ..default()
-            },
-            extension: SanctuaryStoneExtension {
-                params: SanctuaryStoneUniform::pillar_default(),
-                noise_tex: noise_atlas.clone(),
-            },
-        })
+    let pillar_base = if let Some(set) = params.load_set("pillars", ImageAddressMode::Repeat) {
+        let mut base = StandardMaterial {
+            base_color: Color::srgb(0.70, 0.72, 0.76),
+            perceptual_roughness: 0.88,
+            metallic: 0.02,
+            ..default()
+        };
+        set.apply_to(&mut base, 1.0);
+        base
     } else {
-        warn!(target: "ashbound::assets", set = "pillars", "Using procedural PBR pillar fallback");
         let mut fallback_img = make_procedural_stone_image([66, 70, 76], [30, 33, 38]);
         generate_rgba8_mipmaps(&mut fallback_img, false);
         let fallback = params.images.add(fallback_img);
         params.aniso_images.handles.push(fallback.clone());
-        params.stone_materials.add(ExtendedMaterial {
-            base: StandardMaterial {
-                base_color_texture: Some(fallback),
-                perceptual_roughness: 0.90,
-                metallic: 0.03,
-                ..default()
-            },
-            extension: SanctuaryStoneExtension {
-                params: SanctuaryStoneUniform::pillar_default(),
-                noise_tex: noise_atlas.clone(),
-            },
-        })
-    };
-
-    // Procedural alpha-masked wind-swaying foliage (grass, ferns, hanging ivy) & tattered banners
-    let (foliage_diff_img, foliage_norm_img) = make_foliage_card_images();
-    let foliage_diff = params.images.add(foliage_diff_img);
-    let foliage_norm = params.images.add(foliage_norm_img);
-    params
-        .aniso_images
-        .handles
-        .extend([foliage_diff.clone(), foliage_norm.clone()]);
-    let foliage_mat = params.foliage_materials.add(ExtendedMaterial {
-        base: StandardMaterial {
-            base_color: Color::srgb(0.88, 0.92, 0.84),
-            base_color_texture: Some(foliage_diff),
-            normal_map_texture: Some(foliage_norm),
-            alpha_mode: AlphaMode::Mask(0.42),
-            perceptual_roughness: 0.74,
-            metallic: 0.0,
-            reflectance: 0.34,
-            double_sided: true,
-            cull_mode: None,
+        StandardMaterial {
+            base_color_texture: Some(fallback),
+            perceptual_roughness: 0.90,
+            metallic: 0.03,
             ..default()
+        }
+    };
+    let pillar_mat = params.stone_materials.add(ExtendedMaterial {
+        base: pillar_base,
+        extension: SanctuaryStoneExtension {
+            params: SanctuaryStoneUniform::pillar_default(),
+            noise_tex: noise_atlas.clone(),
         },
+    });
+
+    // Alpha-masked wind-swaying foliage (grass, ferns, hanging ivy) and tattered banners.
+    let mut foliage_base = StandardMaterial {
+        base_color: Color::linear_rgb(1.30, 1.35, 1.15),
+        alpha_mode: AlphaMode::Mask(0.42),
+        perceptual_roughness: 1.0,
+        metallic: 0.0,
+        reflectance: 0.15,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    };
+    if let Some(set) = params.load_set("foliage", ImageAddressMode::ClampToEdge) {
+        set.apply_to(&mut foliage_base, 1.0);
+    } else {
+        let (diffuse, normal) = make_foliage_card_images();
+        let handles = [params.images.add(diffuse), params.images.add(normal)];
+        params.aniso_images.handles.extend(handles.clone());
+        let [diffuse, normal] = handles;
+        foliage_base.base_color_texture = Some(diffuse);
+        foliage_base.normal_map_texture = Some(normal);
+        foliage_base.perceptual_roughness = 0.74;
+    }
+    let foliage_mat = params.foliage_materials.add(ExtendedMaterial {
+        base: foliage_base,
         extension: FoliageWindExtension {
             params: FoliageWindUniform::foliage_default(),
         },
     });
 
-    let (banner_diff_img, banner_norm_img) = make_tattered_banner_images();
-    let banner_diff = params.images.add(banner_diff_img);
-    let banner_norm = params.images.add(banner_norm_img);
-    params
-        .aniso_images
-        .handles
-        .extend([banner_diff.clone(), banner_norm.clone()]);
+    let mut banner_base = StandardMaterial {
+        base_color: Color::WHITE,
+        alpha_mode: AlphaMode::Mask(0.45),
+        perceptual_roughness: 1.0,
+        metallic: 1.0,
+        reflectance: 0.24,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    };
+    if let Some(set) = params.load_set("banner", ImageAddressMode::ClampToEdge) {
+        set.apply_to(&mut banner_base, 1.0);
+    } else {
+        let (diffuse, normal) = make_tattered_banner_images();
+        let handles = [params.images.add(diffuse), params.images.add(normal)];
+        params.aniso_images.handles.extend(handles.clone());
+        let [diffuse, normal] = handles;
+        banner_base.base_color_texture = Some(diffuse);
+        banner_base.normal_map_texture = Some(normal);
+        banner_base.perceptual_roughness = 0.88;
+        banner_base.metallic = 0.04;
+    }
     let banner_mat = params.foliage_materials.add(ExtendedMaterial {
-        base: StandardMaterial {
-            base_color: Color::WHITE,
-            base_color_texture: Some(banner_diff),
-            normal_map_texture: Some(banner_norm),
-            alpha_mode: AlphaMode::Mask(0.45),
-            perceptual_roughness: 0.88,
-            metallic: 0.04,
-            reflectance: 0.28,
-            double_sided: true,
-            cull_mode: None,
-            ..default()
-        },
+        base: banner_base,
         extension: FoliageWindExtension {
             params: FoliageWindUniform::banner_default(),
         },
@@ -920,43 +757,19 @@ pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMat
         worn_leather_normal.clone(),
     ]);
 
-    // Only load optional 2K metal diffuse/normal textures when procedural fallback knight rigs
-    // are needed (arena wrought iron uses procedural hammered ORM, and external GLBs embed their own).
-    let (metal_diff, metal_norm) = if needs_fallback_metal_textures() {
-        let metal_diff_loaded = load_first_repeating_texture(
-            &params.asset_server,
-            &[
-                "textures/metal/diffuse.ktx2",
-                "textures/metal/diffuse.png",
-                "textures/metal/diffuse.jpg",
-            ],
-            true,
-        );
-        let metal_norm_loaded = load_first_repeating_texture(
-            &params.asset_server,
-            &[
-                "textures/metal/normal.ktx2",
-                "textures/metal/normal.png",
-                "textures/metal/normal.jpg",
-            ],
-            false,
-        );
-        queue_mip(&metal_diff_loaded, false);
-        queue_mip(&metal_norm_loaded, true);
-        (
-            metal_diff_loaded.map(|(h, _)| h),
-            metal_norm_loaded.map(|(h, _)| h),
-        )
-    } else {
-        (None, None)
-    };
+    // Scanned surfaces for characters, weapons, and ironwork. Without them the GLBs keep their
+    // embedded maps and the procedural rigs use the generated ones above.
+    let metal_set = params.load_set("metal", ImageAddressMode::Repeat);
+    let cloth_set = params.load_set("cloth", ImageAddressMode::Repeat);
+    let leather_set = params.load_set("leather", ImageAddressMode::Repeat);
+    let wood_set = params.load_set("wood", ImageAddressMode::Repeat);
 
     let mut forged_orm_img = make_hammered_metal_orm_image(108, 30);
     generate_rgba8_mipmaps(&mut forged_orm_img, false);
     let metal_orm = params.images.add(forged_orm_img);
     params.aniso_images.handles.push(metal_orm.clone());
 
-    let metal_mat = params.materials.add(StandardMaterial {
+    let mut metal_base = StandardMaterial {
         base_color: Color::srgb(0.36, 0.37, 0.41),
         normal_map_texture: Some(hammered_metal_normal.clone()),
         metallic_roughness_texture: Some(metal_orm.clone()),
@@ -967,7 +780,16 @@ pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMat
         clearcoat: 0.14,
         clearcoat_perceptual_roughness: 0.34,
         ..default()
-    });
+    };
+    if let Some(set) = &metal_set {
+        // Rust is not metallic, so it needs neither the metal response nor the clearcoat.
+        metal_base.base_color = WROUGHT_IRON_TINT;
+        metal_base.metallic = 0.0;
+        metal_base.perceptual_roughness = 0.90;
+        metal_base.clearcoat = 0.0;
+        set.apply_to(&mut metal_base, 1.0);
+    }
+    let metal_mat = params.materials.add(metal_base);
 
     let coal_bed_mat = params.materials.add(StandardMaterial {
         base_color: Color::srgb(0.14, 0.03, 0.015),
@@ -1009,8 +831,9 @@ pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMat
         brazier_flames,
         fog_gate: fog_gate_mat,
         noise_atlas,
-        metal_diffuse_tex: metal_diff,
-        metal_normal_tex: metal_norm,
+        cloth_set,
+        leather_set,
+        wood_set,
         hammered_metal_normal,
         hammered_metal_orm: metal_orm,
         woven_cloth_normal,
@@ -1019,67 +842,51 @@ pub(crate) fn setup_arena_materials(mut commands: Commands, mut params: ArenaMat
     info!(
         target: "ashbound::startup",
         elapsed_ms = format_args!("{:.2}", started.elapsed().as_secs_f64() * 1000.0),
-        pending_mipmaps = params.mip_queue.pending.len(),
         "Prepared arena materials"
     );
 }
 
 #[cfg(test)]
 mod tests {
+    use bevy::image::ImageFilterMode;
+
     use super::*;
 
-    fn tiny_mipmap_source_image() -> Image {
-        Image::new(
-            Extent3d {
-                width: 4,
-                height: 4,
-                depth_or_array_layers: 1,
-            },
-            TextureDimension::D2,
-            vec![255; 4 * 4 * 4],
-            TextureFormat::Rgba8Unorm,
-            RenderAssetUsages::default(),
-        )
-    }
-
+    /// The quality setting makes these samplers anisotropic, and wgpu rejects anisotropic samplers
+    /// that are not fully linear, which stops the renderer.
     #[test]
-    fn pending_texture_mipmaps_generate_at_most_one_per_frame() {
-        let mut images = Assets::<Image>::default();
-        let mut pending = PendingMipmapTextures::default();
-        let first = images.add(tiny_mipmap_source_image());
-        let second = images.add(tiny_mipmap_source_image());
-        pending.pending.push((first.clone(), false));
-        pending.pending.push((second.clone(), false));
-
-        assert!(generate_next_pending_mipmap(&mut pending, &mut images));
-        assert_eq!(pending.pending.len(), 1);
-        assert_eq!(
-            images
-                .get(&first)
-                .unwrap()
-                .texture_descriptor
-                .mip_level_count,
-            3
-        );
-        assert_eq!(
-            images
-                .get(&second)
-                .unwrap()
-                .texture_descriptor
-                .mip_level_count,
-            1
-        );
-
-        assert!(generate_next_pending_mipmap(&mut pending, &mut images));
-        assert!(pending.pending.is_empty());
-        assert_eq!(
-            images
-                .get(&second)
-                .unwrap()
-                .texture_descriptor
-                .mip_level_count,
-            3
-        );
-        assert!(!generate_next_pending_mipmap(&mut pending, &mut images));
+    fn every_generated_fallback_map_has_a_linear_sampler() {
+        let (basalt, basalt_normal, basalt_arm) = make_carved_basalt_ashlar_images();
+        let (foliage, foliage_normal) = make_foliage_card_images();
+        let (banner, banner_normal) = make_tattered_banner_images();
+        for (index, image) in [
+            make_procedural_stone_image([78, 82, 90], [34, 37, 42]),
+            basalt,
+            basalt_normal,
+            basalt_arm,
+            foliage,
+            foliage_normal,
+            banner,
+            banner_normal,
+            make_hammered_metal_orm_image(108, 30),
+            make_hammered_metal_normal_image(),
+            make_woven_cloth_normal_image(),
+            make_worn_leather_normal_image(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let ImageSampler::Descriptor(sampler) = image.sampler else {
+                panic!("fallback map {index} must set its own sampler");
+            };
+            let linear = [
+                sampler.mag_filter,
+                sampler.min_filter,
+                sampler.mipmap_filter,
+            ]
+            .iter()
+            .all(|filter| matches!(filter, ImageFilterMode::Linear));
+            assert!(linear, "fallback map {index} must filter linearly");
+        }
     }
 }

@@ -312,7 +312,9 @@ fn fragment(
     if grime_height > 0.001 && wp.y < grime_height + 0.45 {
         let h_noise = (n_detail.g - 0.5) * 0.80;
         let effective_y = max(wp.y + h_noise, 0.0);
-        let grime_t = (1.0 - smoothstep(0.0, grime_height, effective_y)) * stone_ext.grime_tint.a;
+        // Moss climbs walls from the ground; foot traffic and rain keep upward faces mostly clean.
+        let wall_facing = 1.0 - 0.8 * smoothstep(0.55, 0.90, pbr_input.world_normal.y);
+        let grime_t = (1.0 - smoothstep(0.0, grime_height, effective_y)) * stone_ext.grime_tint.a * wall_facing;
         let damp_base = (1.0 - smoothstep(0.0, 0.62, max(wp.y + h_noise * 0.32, 0.0))) * 0.48 * max(contact_ao_strength, 0.5);
 
         if grime_t > 0.001 || damp_base > 0.001 {

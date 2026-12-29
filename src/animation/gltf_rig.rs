@@ -576,6 +576,37 @@ pub fn polish_named_standard_material(name: &str, mat: &mut StandardMaterial) ->
     }
 }
 
+/// Replaces the painted cloth, leather, and wood maps embedded in the `.glb` files with scans,
+/// keeping the UVs. Repeats per UV unit were measured from the models so that the weave, grain,
+/// and pores keep a believable size. Returns `false` when the embedded maps should stay.
+fn apply_scanned_character_surface(
+    mat_name: &str,
+    mat: &mut StandardMaterial,
+    arena_mats: &ArenaMaterials,
+) -> bool {
+    let cloth = &arena_mats.cloth_set;
+    let leather = &arena_mats.leather_set;
+    // The cloth scan is neutral grey and the leather scan is brown; tints set the final color.
+    let (set, tiles, tint) = match mat_name {
+        "PaladinClothIvory" => (cloth, 1.3, LinearRgba::rgb(0.92, 0.84, 0.70)),
+        "VaelorTatteredCloak" => (cloth, 1.4, LinearRgba::rgb(0.052, 0.048, 0.058)),
+        "PaladinLeather" => (leather, 1.6, LinearRgba::rgb(0.95, 0.90, 0.86)),
+        "PaladinGripLeather" | "PaladinShieldLeather" => {
+            (leather, 0.7, LinearRgba::rgb(0.95, 0.90, 0.86))
+        }
+        "VaelorLeather" => (leather, 1.2, LinearRgba::rgb(0.22, 0.34, 0.60)),
+        "VaelorWeaponGrip" => (leather, 0.7, LinearRgba::rgb(0.22, 0.34, 0.60)),
+        "PaladinHaftWood" => (&arena_mats.wood_set, 0.5, LinearRgba::rgb(1.5, 1.25, 1.05)),
+        _ => return false,
+    };
+    let Some(set) = set else {
+        return false;
+    };
+    set.apply_to(mat, tiles);
+    mat.base_color = tint.into();
+    true
+}
+
 /// Attaches procedural pre-mipped micro-detail normal/ORM maps from [`ArenaMaterials`] onto
 /// character/weapon materials that do not already embed one in the `.glb`, enriching close-up
 /// hammered steel, woven cloth, and worn leather tactility.
@@ -586,6 +617,9 @@ fn attach_procedural_character_detail_maps(
 ) {
     let lower = mat_name.to_lowercase();
     if lower.contains("skin") || lower.contains("eye") || lower.contains("hair") {
+        return;
+    }
+    if apply_scanned_character_surface(mat_name, mat, arena_mats) {
         return;
     }
     if mat.normal_map_texture.is_none() {

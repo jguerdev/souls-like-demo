@@ -2,6 +2,7 @@ pub mod architecture;
 pub mod batching;
 pub mod foliage;
 mod materials;
+pub mod pbr_sets;
 mod props;
 pub mod sky;
 pub mod stone_material;
@@ -22,15 +23,13 @@ pub use crate::arena::batching::{SECTOR_QUADRANT_NAMES, SpatialSectorBatcher, St
 pub use crate::arena::foliage::{
     FoliageWindExtension, FoliageWindMaterial, FoliageWindUniform, SanctuaryFoliageBatch,
 };
-use crate::arena::materials::{
-    PendingMipmapTextures, generate_pending_texture_mipmaps, setup_arena_materials,
-};
+use crate::arena::materials::setup_arena_materials;
 pub use crate::arena::materials::{
-    TrackedAnisotropyImages, generate_rgba8_mipmaps, load_repeating_texture,
-    make_carved_basalt_ashlar_images, make_hammered_metal_normal_image,
-    make_hammered_metal_orm_image, make_tileable_noise_atlas_image, make_worn_leather_normal_image,
-    make_woven_cloth_normal_image,
+    TrackedAnisotropyImages, generate_rgba8_mipmaps, make_carved_basalt_ashlar_images,
+    make_hammered_metal_normal_image, make_hammered_metal_orm_image,
+    make_tileable_noise_atlas_image, make_worn_leather_normal_image, make_woven_cloth_normal_image,
 };
+pub use crate::arena::pbr_sets::PbrTextureSet;
 use crate::arena::props::{animate_braziers, spawn_arena_visuals};
 use crate::arena::sky::{
     IblBakeTracker, setup_sanctuary_environment, sync_sanctuary_skybox_and_ibl,
@@ -120,8 +119,10 @@ pub struct ArenaMaterials {
     pub brazier_flames: Vec<Handle<BrazierFlameMaterial>>,
     pub fog_gate: Handle<FogGateMaterial>,
     pub noise_atlas: Handle<Image>,
-    pub metal_diffuse_tex: Option<Handle<Image>>,
-    pub metal_normal_tex: Option<Handle<Image>>,
+    /// Scanned surfaces for characters and weapons; `None` keeps the maps embedded in the models.
+    pub cloth_set: Option<PbrTextureSet>,
+    pub leather_set: Option<PbrTextureSet>,
+    pub wood_set: Option<PbrTextureSet>,
     pub hammered_metal_normal: Handle<Image>,
     pub hammered_metal_orm: Handle<Image>,
     pub woven_cloth_normal: Handle<Image>,
@@ -152,7 +153,6 @@ impl Plugin for ArenaVisualPlugin {
             MaterialPlugin::<FogGateMaterial>::default(),
             MaterialPlugin::<SunbeamMaterial>::default(),
         ))
-        .init_resource::<PendingMipmapTextures>()
         .init_resource::<TrackedAnisotropyImages>()
         .init_resource::<IblBakeTracker>()
         .insert_resource(DefaultOpaqueRendererMethod::deferred())
@@ -173,14 +173,7 @@ impl Plugin for ArenaVisualPlugin {
             )
                 .chain(),
         )
-        .add_systems(
-            Update,
-            (
-                sync_sanctuary_skybox_and_ibl,
-                generate_pending_texture_mipmaps,
-                animate_braziers,
-            ),
-        );
+        .add_systems(Update, (sync_sanctuary_skybox_and_ibl, animate_braziers));
     }
 
     fn finish(&self, app: &mut App) {
