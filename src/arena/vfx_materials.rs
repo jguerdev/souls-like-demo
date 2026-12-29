@@ -453,7 +453,7 @@ impl Material for AmbientParticleMaterial {
 /// volumetric god-ray light shafts streaming through the North Cathedral Apse arches.
 #[derive(ShaderType, Reflect, Clone, Copy, Debug, PartialEq)]
 pub struct SunbeamUniform {
-    /// `rgb`: golden-amber volumetric shaft HDR tint, `a`: peak opacity/intensity (`0.0` on Low).
+    /// `rgb`: volumetric shaft HDR tint, matching the overcast light, `a`: peak opacity/intensity (`0.0` on Low).
     pub color: Vec4,
     /// `x`: dust drift speed, `y`: noise scale, `z`: phase seed, `w`: transverse edge softness.
     pub params: Vec4,
@@ -466,10 +466,10 @@ impl Default for SunbeamUniform {
 }
 
 impl SunbeamUniform {
-    /// Creates a warm pale-gold dusk god-ray shaft uniform seeded by `phase` and `intensity`.
+    /// Creates a pale god-ray shaft uniform seeded by `phase` and `intensity`.
     pub fn for_phase(phase: f32, intensity: f32) -> Self {
         Self {
-            color: Vec4::new(2.2, 1.58, 0.90, intensity),
+            color: Vec4::new(1.62, 1.64, 1.66, intensity),
             params: Vec4::new(0.42, 2.2, phase, 2.2),
         }
     }

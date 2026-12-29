@@ -60,8 +60,8 @@ fn dusk_sun_angle_and_hdri_cubemap_resolution_match_spec() {
     let dir = DUSK_SUN_DIRECTION.normalize();
     let elev_deg = dir.y.asin().to_degrees();
     assert!(
-        (22.0..=28.0).contains(&elev_deg),
-        "Expected low raking dusk sun elevation in 22..28 deg, got {elev_deg:.2}"
+        (34.0..=42.0).contains(&elev_deg),
+        "Expected the sun at the sky's bright break, 34..42 deg up, got {elev_deg:.2}"
     );
     assert!(
         dir.z < -0.5,
@@ -796,7 +796,7 @@ fn foliage_banners_and_storytelling_props_stay_valid_and_clear_inner_arena() {
     let mut dense = StaticMeshBatcher::new();
     let mut banners = StaticMeshBatcher::new();
     let mut iron = StaticMeshBatcher::new();
-    populate_sanctuary_foliage_and_banners(&mut primary, &mut dense, &mut banners, &mut iron);
+    populate_sanctuary_foliage_and_banners(&[], &mut primary, &mut dense, &mut banners, &mut iron);
     assert!(primary.instance_count() > 40);
     assert!(dense.instance_count() > 20);
     assert!(banners.instance_count() >= 6);
@@ -822,7 +822,9 @@ fn new_shader_uniforms_decal_pool_and_all_four_quality_tiers_scale_monotonically
     assert!(banner_u.wind_params.x > foliage_u.wind_params.x && banner_u.sun_dir_and_mode.w > 0.5);
 
     let sunbeam_u = SunbeamUniform::default();
-    assert!(sunbeam_u.color.w > 0.0 && sunbeam_u.color.x > sunbeam_u.color.z);
+    // Overcast daylight: the beams stay neutral, so only fire reads as warm.
+    let beam = sunbeam_u.color;
+    assert!(beam.w > 0.0 && (beam.x - beam.z).abs() < 0.1 * beam.x);
 
     let floor_u = SanctuaryStoneUniform::floor_default();
     assert!(

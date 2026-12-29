@@ -151,9 +151,9 @@ impl Plugin for CameraPlugin {
 }
 
 /// Spawns the primary 3D camera configured with dark-fantasy late-dusk rendering: HDR, AgX
-/// tonemapping (preserving rich amber fire hues), subtle S-curve ColorGrading with true black
-/// shadows (`lift = 0.0`), TAA + CAS sharpening, SSAO, ContactShadows, Temporal shadow filtering,
-/// restrained Bloom, Mie-scattering VolumetricFog, and deep dusk-slate DistanceFog.
+/// tonemapping (preserving rich amber fire hues), a light ColorGrading, TAA + CAS sharpening, SSAO,
+/// ContactShadows, Temporal shadow filtering, restrained Bloom, Mie-scattering VolumetricFog, and
+/// deep dusk-slate DistanceFog.
 fn spawn_main_camera(mut commands: Commands, respawn: Res<RespawnPoint>) {
     let rig = CameraRig {
         yaw: respawn.yaw,
@@ -163,35 +163,24 @@ fn spawn_main_camera(mut commands: Commands, respawn: Res<RespawnPoint>) {
     let pivot = respawn.feet + Vec3::Y * rig.pivot_height;
     let cam_pos = pivot + compute_orbit_offset(rig.yaw, rig.pitch, rig.desired_distance);
 
+    // Every section shares one grade: Bevy 0.20.1 adds the shadow weight to the highlights while
+    // blending into the midtones (`tonemapping.wesl`), so differing sections leave hard-edged
+    // patches in dim skies and haze.
+    let section = ColorGradingSection {
+        saturation: 1.02,
+        ..default()
+    };
     let dusk_grading = ColorGrading {
         global: ColorGradingGlobal {
             exposure: -0.04,
-            temperature: -0.03,
+            temperature: -0.02,
             tint: 0.0,
             post_saturation: 1.06,
             ..default()
         },
-        shadows: ColorGradingSection {
-            saturation: 1.04,
-            contrast: 1.03,
-            gamma: 0.99,
-            gain: 1.0,
-            lift: 0.0,
-        },
-        midtones: ColorGradingSection {
-            saturation: 1.03,
-            contrast: 1.05,
-            gamma: 1.0,
-            gain: 1.0,
-            lift: 0.0,
-        },
-        highlights: ColorGradingSection {
-            saturation: 1.02,
-            contrast: 0.98,
-            gamma: 1.0,
-            gain: 0.96,
-            lift: 0.0,
-        },
+        shadows: section,
+        midtones: section,
+        highlights: section,
     };
 
     commands.spawn((
@@ -226,11 +215,12 @@ fn spawn_main_camera(mut commands: Commands, respawn: Res<RespawnPoint>) {
                 },
                 ..Bloom::NATURAL
             },
+            // Haze in the color of the sky at the horizon, so far ridges fade into it.
             DistanceFog {
-                color: Color::srgb(0.105, 0.112, 0.155),
-                directional_light_color: Color::srgba(1.0, 0.72, 0.42, 0.14),
-                directional_light_exponent: 24.0,
-                falloff: FogFalloff::ExponentialSquared { density: 0.0072 },
+                color: Color::linear_rgb(0.086, 0.090, 0.100),
+                directional_light_color: Color::srgba(0.90, 0.94, 1.0, 0.10),
+                directional_light_exponent: 14.0,
+                falloff: FogFalloff::ExponentialSquared { density: 0.0038 },
             },
         ),
         rig,
@@ -411,6 +401,30 @@ fn update_camera_rig(
                 // View looking south toward the Gothic pointed archway portal and swirling spectral ash-fog gate
                 cam_tf.translation = Vec3::new(2.2, 2.8, 12.5);
                 cam_tf.look_at(Vec3::new(0.0, 3.2, 22.0), Vec3::Y);
+                return;
+            }
+            "wall_base" => {
+                // Rubble and wall foot on the northeast side, from the arena floor
+                cam_tf.translation = Vec3::new(12.0, 1.5, -10.0);
+                cam_tf.look_at(Vec3::new(17.5, 0.9, -13.0), Vec3::Y);
+                return;
+            }
+            "approach" => {
+                // The pilgrim's ledge and courtyard, looking north to the boss gate
+                cam_tf.translation = Vec3::new(1.2, -3.4, 79.5);
+                cam_tf.look_at(Vec3::new(0.0, -1.5, 50.0), Vec3::Y);
+                return;
+            }
+            "north_exit" => {
+                // The road beyond the apse, down to the sunken court
+                cam_tf.translation = Vec3::new(1.0, 2.6, -26.0);
+                cam_tf.look_at(Vec3::new(0.0, -2.0, -60.0), Vec3::Y);
+                return;
+            }
+            "skyline_south" => {
+                // Back over the portal to the ridges behind the approach
+                cam_tf.translation = Vec3::new(-3.0, 2.2, -14.0);
+                cam_tf.look_at(Vec3::new(2.0, 5.0, 22.0), Vec3::Y);
                 return;
             }
             _ => {}

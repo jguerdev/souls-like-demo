@@ -7,6 +7,7 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use tracing::warn;
 
+use crate::arena::scenery::LEVEL_TILE_M;
 use crate::arena::{
     ArenaMaterials, FogGateMesh, StaticMeshBatcher, build_beveled_stone_block_mesh,
     build_soft_card_mesh,
@@ -14,9 +15,6 @@ use crate::arena::{
 use crate::world::encounter::BossEncounter;
 use crate::world::level::{LevelDef, StoneKind};
 use crate::world::respawn::RespawnPoint;
-
-/// Meters of stone texture per tile, matching the sanctuary masonry.
-const STONE_TILE_M: f32 = 2.4;
 
 /// Ember light of the checkpoint with this id; lit while it is the respawn point.
 #[derive(Component)]
@@ -61,22 +59,31 @@ fn spawn_level_visuals(
     for solid in level.solids() {
         if scene.is_none() && solid.stone != StoneKind::Hidden {
             batches.entry(solid.stone).or_default().push_mesh(
-                &build_beveled_stone_block_mesh(solid.size, 0.04, STONE_TILE_M),
+                &build_beveled_stone_block_mesh(solid.size, 0.04, LEVEL_TILE_M),
                 solid.transform,
             );
         }
     }
     for (stone, batch) in batches {
-        let material = match stone {
-            StoneKind::Wall => arena_mats.pillar.clone(),
-            _ => arena_mats.dark_stone.clone(),
-        };
-        commands.spawn((
+        let mut entity = commands.spawn((
             Name::new(format!("Level{stone:?}Batch")),
             Mesh3d(meshes.add(batch.build())),
-            MeshMaterial3d(material),
             Transform::IDENTITY,
         ));
+        match (&arena_mats.scenery, stone) {
+            (Some(mats), StoneKind::Wall) => {
+                entity.insert(MeshMaterial3d(mats.level_wall.clone()));
+            }
+            (Some(mats), _) => {
+                entity.insert(MeshMaterial3d(mats.level_floor.clone()));
+            }
+            (None, StoneKind::Wall) => {
+                entity.insert(MeshMaterial3d(arena_mats.pillar.clone()));
+            }
+            (None, _) => {
+                entity.insert(MeshMaterial3d(arena_mats.dark_stone.clone()));
+            }
+        }
     }
 
     for gate in &level.gates {
@@ -96,7 +103,7 @@ fn spawn_level_visuals(
     let guard = meshes.add(Cuboid::new(0.36, 0.05, 0.05));
     let ember_mat = standard_mats.add(StandardMaterial {
         base_color: Color::srgb(0.12, 0.07, 0.05),
-        emissive: LinearRgba::new(0.22, 0.05, 0.01, 1.0),
+        emissive: LinearRgba::new(0.05, 0.011, 0.002, 1.0),
         perceptual_roughness: 0.95,
         ..default()
     });

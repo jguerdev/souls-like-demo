@@ -16,7 +16,10 @@ use crate::arena::architecture::{
     build_sanctuary_floor_disc_mesh, build_weathered_gothic_statue_mesh, with_tangents,
 };
 use crate::arena::batching::{SpatialSectorBatcher, StaticMeshBatcher};
-use crate::arena::foliage::{SanctuaryFoliageBatch, populate_sanctuary_foliage_and_banners};
+use crate::arena::foliage::{
+    SanctuaryFoliageBatch, populate_sanctuary_foliage_and_banners, procedural_wall_ivy,
+};
+use crate::arena::scenery::{spawn_scenery, wall_ivy_anchors};
 use crate::arena::vista::populate_distant_vista_batch;
 use crate::arena::{
     ARENA_RADIUS, ArenaMaterials, BRAZIER_COUNT, BrazierFlame, BrazierLight, NORTH_GATE_SEGMENT,
@@ -31,6 +34,7 @@ pub(crate) fn spawn_arena_visuals(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     arena_mats: Res<ArenaMaterials>,
+    asset_server: Res<AssetServer>,
 ) {
     let started = Instant::now();
     // 1. High-segment tangented flagstone floor disc (kept as named entity for diagnostics)
@@ -66,219 +70,33 @@ pub(crate) fn spawn_arena_visuals(
     floor_rings_batch.push_mesh(&outer_ring_mesh, Transform::IDENTITY);
     floor_rings_batch.push_mesh(&dais_curb_mesh, Transform::IDENTITY);
 
-    // 2. Buttressed Gothic perimeter curtain wall, iron spears & South Fog-Gate Portal
-    let seg_angle = TAU / PARAPET_SEGMENTS as f32;
-    let seg_width = 2.0 * ARENA_RADIUS * (seg_angle * 0.5).tan() + 0.55;
-    let wall_tall =
-        build_beveled_stone_block_mesh(Vec3::new(seg_width, 2.35, 1.05), 0.075, WORLD_STONE_TILE_M);
-    let wall_ruined_variants: Vec<Mesh> = (0..3_u32)
-        .map(|seed| build_ruined_parapet_wall_mesh(seg_width, 1.68, 1.05, seed, WORLD_STONE_TILE_M))
-        .collect();
-    let coping_mesh = build_beveled_stone_block_mesh(
-        Vec3::new(seg_width + 0.14, 0.26, 1.28),
-        0.055,
-        WORLD_STONE_TILE_M,
-    );
-    let buttress_mesh =
-        build_beveled_stone_block_mesh(Vec3::new(0.95, 3.6, 1.75), 0.085, WORLD_STONE_TILE_M);
-    let buttress_cap =
-        build_beveled_stone_block_mesh(Vec3::new(1.16, 0.36, 1.96), 0.065, WORLD_STONE_TILE_M);
-    let spear_mesh = with_tangents(Cylinder::new(0.032, 1.15).into());
-    let spear_tip = with_tangents(Cone::new(0.065, 0.24).into());
-
-    for i in 0..PARAPET_SEGMENTS {
-        let theta = i as f32 * seg_angle;
-        if i == NORTH_GATE_SEGMENT {
-            // The apse's central lancet arch frames the exit.
-            continue;
-        }
-        let is_south_gate = i == SOUTH_GATE_SEGMENT;
-        if is_south_gate {
-            let portal_pier = build_fluted_gothic_pillar_mesh(0.72, 5.2);
-            let portal_plinth = build_beveled_stone_block_mesh(
-                Vec3::new(1.80, 0.78, 1.80),
-                0.08,
-                WORLD_STONE_TILE_M,
-            );
-            for side in [-1.0_f32, 1.0_f32] {
-                parapet_basalt_batch.push_mesh(
-                    &portal_plinth,
-                    Transform::from_xyz(side * 2.55, 0.39, ARENA_RADIUS + 0.1),
-                );
-                pillars_pillar_batch.push_mesh(
-                    &portal_pier,
-                    Transform::from_xyz(side * 2.55, 0.72, ARENA_RADIUS + 0.1),
-                );
-            }
-            let portal_arch = build_gothic_pointed_arch_mesh(2.35, 3.2, 0.85, 1.35);
-            parapet_basalt_batch.push_mesh(
-                &portal_arch,
-                Transform::from_xyz(0.0, 5.2, ARENA_RADIUS + 0.1),
-            );
-            for k in -3_i32..=3 {
-                let x = k as f32 * 0.62;
-                let t_arch = (1.0 - (x.abs() / 2.35).clamp(0.0, 1.0)).powf(0.72);
-                let soffit_y = 5.2 + 3.1 * t_arch;
-                ironwork_batch.push_mesh(
-                    &spear_mesh,
-                    Transform::from_xyz(x, soffit_y - 0.52, ARENA_RADIUS + 0.05),
-                );
-            }
-            continue;
-        }
-
-        let is_ruined = i % 3 == 0;
-        let (wall_ref, h) = if is_ruined {
-            (
-                &wall_ruined_variants[(i / 3) % wall_ruined_variants.len()],
-                1.68,
-            )
-        } else {
-            (&wall_tall, 2.35)
-        };
-        let wall_r = ARENA_RADIUS + 0.45;
-        let pos = Vec3::new(theta.sin() * wall_r, h * 0.5, theta.cos() * wall_r);
-        let rot = Quat::from_rotation_y(theta);
-        parapet_pillar_batch.push_mesh(
-            wall_ref,
-            Transform::from_translation(pos).with_rotation(rot),
-        );
-
-        if !is_ruined {
-            parapet_basalt_batch.push_mesh(
-                &coping_mesh,
-                Transform::from_xyz(theta.sin() * wall_r, h + 0.12, theta.cos() * wall_r)
-                    .with_rotation(rot),
-            );
-            let base_xz = Vec3::new(theta.sin() * wall_r, 0.0, theta.cos() * wall_r);
-            for s in -2..=2 {
-                let local_x = s as f32 * 1.05;
-                let world_off = rot * Vec3::new(local_x, h + 0.78, 0.0);
-                let tip_off = rot * Vec3::new(local_x, h + 1.44, 0.0);
-                ironwork_batch.push_mesh(
-                    &spear_mesh,
-                    Transform::from_translation(base_xz + world_off),
-                );
-                ironwork_batch
-                    .push_mesh(&spear_tip, Transform::from_translation(base_xz + tip_off));
-            }
-        }
-
-        if i % 2 == 0 {
-            let b_r = ARENA_RADIUS + 0.88;
-            parapet_basalt_batch.push_mesh(
-                &buttress_mesh,
-                Transform::from_xyz(theta.sin() * b_r, 1.8, theta.cos() * b_r).with_rotation(rot),
-            );
-            parapet_pillar_batch.push_mesh(
-                &buttress_cap,
-                Transform::from_xyz(theta.sin() * b_r, 3.72, theta.cos() * b_r).with_rotation(rot),
+    let scenery_pieces = if let Some(scenery) = &arena_mats.scenery {
+        let plinth =
+            build_beveled_stone_block_mesh(Vec3::new(2.7, 9.0, 2.7), 0.09, WORLD_STONE_TILE_M);
+        for side in [-1.0_f32, 1.0] {
+            // The statues stand behind the low walls, outside the arena.
+            pillars_basalt_batch.push_mesh(
+                &plinth,
+                Transform::from_xyz(side * 6.15, 2.4 - 4.5, -(ARENA_RADIUS + 2.45)),
             );
         }
-    }
-
-    // 3. Towering North Ruined Cathedral Apse
-    let apse_z = -(ARENA_RADIUS + 0.65);
-    let apse_pier_mesh = build_fluted_gothic_pillar_mesh(0.86, 10.5);
-    let apse_arch_center = build_gothic_pointed_arch_mesh(3.1, 4.4, 0.95, 1.55);
-    let apse_arch_side = build_gothic_pointed_arch_mesh(2.1, 3.1, 0.78, 1.35);
-    for x in [-7.6_f32, -3.2, 3.2, 7.6] {
-        pillars_pillar_batch.push_mesh(&apse_pier_mesh, Transform::from_xyz(x, 0.0, apse_z));
-    }
-    pillars_pillar_batch.push_mesh(&apse_arch_center, Transform::from_xyz(0.0, 9.2, apse_z));
-    for side in [-1.0_f32, 1.0_f32] {
-        pillars_basalt_batch.push_mesh(
-            &apse_arch_side,
-            Transform::from_xyz(side * 5.4, 8.2, apse_z),
+        spawn_scenery(
+            &mut commands,
+            &asset_server,
+            scenery,
+            &arena_mats.dark_stone,
+        )
+    } else {
+        push_procedural_masonry(
+            &mut parapet_pillar_batch,
+            &mut parapet_basalt_batch,
+            &mut pillars_pillar_batch,
+            &mut pillars_basalt_batch,
+            &mut ironwork_batch,
         );
-    }
-    let rose_ring = with_tangents(Torus::new(1.81, 2.29).into());
-    pillars_basalt_batch.push_mesh(
-        &rose_ring,
-        Transform::from_xyz(0.0, 11.4, apse_z).with_rotation(Quat::from_rotation_x(FRAC_PI_2)),
-    );
-
-    // Towering weathered hooded Gothic guardian statues flanking the North Cathedral Apse
-    let guardian_statue = build_weathered_gothic_statue_mesh(WORLD_STONE_TILE_M);
-    for &side in &[-1.0_f32, 1.0_f32] {
-        pillars_basalt_batch.push_mesh(
-            &guardian_statue,
-            Transform::from_xyz(side * 5.2, 0.0, apse_z + 2.35)
-                .with_rotation(Quat::from_rotation_y(-side * 0.24)),
-        );
-    }
-
-    // Weathered Gothic stone sarcophagi tucked into 4 outer parapet alcoves (well outside combat floor)
-    let sarcophagus_mesh = build_gothic_sarcophagus_mesh(WORLD_STONE_TILE_M);
-    for &alcove_deg in &[58.0_f32, 122.0, 238.0, 302.0] {
-        let theta = alcove_deg.to_radians();
-        let r = ARENA_RADIUS - 2.05;
-        let sx = theta.sin() * r;
-        let sz = theta.cos() * r;
-        pillars_basalt_batch.push_mesh(
-            &sarcophagus_mesh,
-            Transform::from_xyz(sx, 0.0, sz)
-                .with_rotation(Quat::from_rotation_y(theta + FRAC_PI_2)),
-        );
-    }
-
-    // 4. Eight Sculpted Fluted Gothic Compound Pillars, plinths, capitals, iron bands, crowns & rubble
-    let plinth_lower = build_beveled_stone_block_mesh(
-        Vec3::new(PILLAR_RADIUS * 2.58, 0.54, PILLAR_RADIUS * 2.58),
-        0.08,
-        WORLD_STONE_TILE_M,
-    );
-    let plinth_upper = build_beveled_stone_block_mesh(
-        Vec3::new(PILLAR_RADIUS * 2.18, 0.44, PILLAR_RADIUS * 2.18),
-        0.07,
-        WORLD_STONE_TILE_M,
-    );
-    let capital_collar = build_pillar_capital_collar_mesh(PILLAR_RADIUS, WORLD_STONE_TILE_M);
-    let iron_band =
-        with_tangents(Torus::new(PILLAR_RADIUS * 1.04 - 0.08, PILLAR_RADIUS * 1.04 + 0.08).into());
-    let fallen_drum = build_fluted_gothic_pillar_mesh(PILLAR_RADIUS * 0.82, 1.65);
-    let rubble_meshes: Vec<Mesh> = (0..4_u32)
-        .map(|seed| build_rubble_cluster_mesh(seed, WORLD_STONE_TILE_M))
-        .collect();
-
-    for (i, p) in pillar_positions().into_iter().enumerate() {
-        let broken_h = PILLAR_HEIGHT + 1.4 - ((i * 3) % 4) as f32 * 0.95;
-        let shaft_mesh = build_fluted_gothic_pillar_mesh(PILLAR_RADIUS, broken_h);
-        let crown_mesh = build_broken_pillar_crown_mesh(PILLAR_RADIUS * 1.02, i as u32);
-
-        pillars_basalt_batch.push_mesh(&plinth_lower, Transform::from_xyz(p.x, 0.27, p.z));
-        pillars_basalt_batch.push_mesh(&plinth_upper, Transform::from_xyz(p.x, 0.72, p.z));
-        pillars_pillar_batch.push_mesh(&shaft_mesh, Transform::from_xyz(p.x, 0.88, p.z));
-        pillars_basalt_batch.push_mesh(
-            &capital_collar,
-            Transform::from_xyz(p.x, broken_h + 0.44, p.z),
-        );
-        ironwork_batch.push_mesh(&iron_band, Transform::from_xyz(p.x, 2.85, p.z));
-        ironwork_batch.push_mesh(&iron_band, Transform::from_xyz(p.x, 5.25, p.z));
-        pillars_basalt_batch.push_mesh(
-            &crown_mesh,
-            Transform::from_xyz(p.x, broken_h + 0.88, p.z)
-                .with_rotation(Quat::from_rotation_y(i as f32 * 0.9)),
-        );
-
-        let out_dir = Vec3::new(p.x, 0.0, p.z).normalize_or_zero();
-        let tangent = Vec3::new(-out_dir.z, 0.0, out_dir.x);
-        if i % 2 == 1 {
-            let rubble_pos = p + out_dir * 3.1;
-            pillars_pillar_batch.push_mesh(
-                &fallen_drum,
-                Transform::from_xyz(rubble_pos.x, 0.58, rubble_pos.z).with_rotation(
-                    Quat::from_euler(EulerRot::XYZ, FRAC_PI_2 - 0.14, i as f32 * 1.1, 0.22),
-                ),
-            );
-        }
-        let cluster_pos = p + out_dir * 2.55 + tangent * (if i % 2 == 0 { 1.8 } else { -1.9 });
-        pillars_basalt_batch.push_mesh(
-            &rubble_meshes[i % rubble_meshes.len()],
-            Transform::from_xyz(cluster_pos.x, 0.0, cluster_pos.z)
-                .with_rotation(Quat::from_rotation_y(i as f32 * 1.37)),
-        );
-    }
+        populate_distant_vista_batch(&mut distant_skyline_batch);
+        0
+    };
 
     // 5. Six Ornate Wrought-Iron Censer Braziers (static tripod/collar/basin/coals batched;
     //    animated volumetric flame ribbons and flickering point lights remain individual entities)
@@ -374,11 +192,14 @@ pub(crate) fn spawn_arena_visuals(
         }
     }
 
-    // 7. Distant Gothic Horizon Vista (jagged mountains, broken aqueducts, spires & dead trees -> 1 batch)
-    populate_distant_vista_batch(&mut distant_skyline_batch);
-
     // 8. GPU-animated crevice grass, withered ferns, hanging ivy vines & tattered banners (3 batches)
+    let wall_ivy = if arena_mats.scenery.is_some() {
+        wall_ivy_anchors()
+    } else {
+        procedural_wall_ivy()
+    };
     populate_sanctuary_foliage_and_banners(
+        &wall_ivy,
         &mut foliage_primary_batch,
         &mut foliage_dense_batch,
         &mut banners_batch,
@@ -642,7 +463,7 @@ pub(crate) fn spawn_arena_visuals(
     commands.spawn((
         Name::new("SanctuaryGroundMist"),
         FogVolume {
-            fog_color: Color::srgb(0.68, 0.56, 0.44),
+            fog_color: Color::srgb(0.58, 0.60, 0.64),
             density_factor: 0.0090,
             absorption: 0.06,
             scattering: 0.72,
@@ -652,13 +473,13 @@ pub(crate) fn spawn_arena_visuals(
         Transform::from_xyz(0.0, 6.8, -5.0).with_scale(Vec3::new(62.0, 15.0, 58.0)),
     ));
 
-    // 11. Low-angle raking pale-gold late-dusk sun cutting diagonally through the North Cathedral Apse
+    // 11. Pale light from the break in the clouds, cutting diagonally through the apse
     let sun_pos = sun_dir * 48.0;
     commands.spawn((
         Name::new("SunDirectionalLight"),
         DirectionalLight {
-            color: Color::srgb(1.0, 0.84, 0.64),
-            illuminance: 6_400.0,
+            color: Color::srgb(0.97, 0.96, 0.93),
+            illuminance: 5_600.0,
             shadow_maps_enabled: true,
             ..default()
         },
@@ -680,8 +501,233 @@ pub(crate) fn spawn_arena_visuals(
         braziers = BRAZIER_COUNT,
         merged_static_props = merged_instances,
         static_batches,
+        scenery_pieces,
         "Spawned AAA Dark-Fantasy Gothic Ashbound Sanctuary visual scene (batched static meshes)"
     );
+}
+
+/// Fallback for the modeled kit in [`crate::arena::scenery`]: perimeter walls, the apse, and the
+/// pillars, built from generated geometry.
+fn push_procedural_masonry(
+    parapet_pillar_batch: &mut SpatialSectorBatcher,
+    parapet_basalt_batch: &mut SpatialSectorBatcher,
+    pillars_pillar_batch: &mut SpatialSectorBatcher,
+    pillars_basalt_batch: &mut SpatialSectorBatcher,
+    ironwork_batch: &mut SpatialSectorBatcher,
+) {
+    // Buttressed Gothic perimeter curtain wall, iron spears & South Fog-Gate Portal
+    let seg_angle = TAU / PARAPET_SEGMENTS as f32;
+    let seg_width = 2.0 * ARENA_RADIUS * (seg_angle * 0.5).tan() + 0.55;
+    let wall_tall =
+        build_beveled_stone_block_mesh(Vec3::new(seg_width, 2.35, 1.05), 0.075, WORLD_STONE_TILE_M);
+    let wall_ruined_variants: Vec<Mesh> = (0..3_u32)
+        .map(|seed| build_ruined_parapet_wall_mesh(seg_width, 1.68, 1.05, seed, WORLD_STONE_TILE_M))
+        .collect();
+    let coping_mesh = build_beveled_stone_block_mesh(
+        Vec3::new(seg_width + 0.14, 0.26, 1.28),
+        0.055,
+        WORLD_STONE_TILE_M,
+    );
+    let buttress_mesh =
+        build_beveled_stone_block_mesh(Vec3::new(0.95, 3.6, 1.75), 0.085, WORLD_STONE_TILE_M);
+    let buttress_cap =
+        build_beveled_stone_block_mesh(Vec3::new(1.16, 0.36, 1.96), 0.065, WORLD_STONE_TILE_M);
+    let spear_mesh = with_tangents(Cylinder::new(0.032, 1.15).into());
+    let spear_tip = with_tangents(Cone::new(0.065, 0.24).into());
+
+    for i in 0..PARAPET_SEGMENTS {
+        let theta = i as f32 * seg_angle;
+        if i == NORTH_GATE_SEGMENT {
+            // The apse's central lancet arch frames the exit.
+            continue;
+        }
+        let is_south_gate = i == SOUTH_GATE_SEGMENT;
+        if is_south_gate {
+            let portal_pier = build_fluted_gothic_pillar_mesh(0.72, 5.2);
+            let portal_plinth = build_beveled_stone_block_mesh(
+                Vec3::new(1.80, 0.78, 1.80),
+                0.08,
+                WORLD_STONE_TILE_M,
+            );
+            for side in [-1.0_f32, 1.0_f32] {
+                parapet_basalt_batch.push_mesh(
+                    &portal_plinth,
+                    Transform::from_xyz(side * 2.55, 0.39, ARENA_RADIUS + 0.1),
+                );
+                pillars_pillar_batch.push_mesh(
+                    &portal_pier,
+                    Transform::from_xyz(side * 2.55, 0.72, ARENA_RADIUS + 0.1),
+                );
+            }
+            let portal_arch = build_gothic_pointed_arch_mesh(2.35, 3.2, 0.85, 1.35);
+            parapet_basalt_batch.push_mesh(
+                &portal_arch,
+                Transform::from_xyz(0.0, 5.2, ARENA_RADIUS + 0.1),
+            );
+            for k in -3_i32..=3 {
+                let x = k as f32 * 0.62;
+                let t_arch = (1.0 - (x.abs() / 2.35).clamp(0.0, 1.0)).powf(0.72);
+                let soffit_y = 5.2 + 3.1 * t_arch;
+                ironwork_batch.push_mesh(
+                    &spear_mesh,
+                    Transform::from_xyz(x, soffit_y - 0.52, ARENA_RADIUS + 0.05),
+                );
+            }
+            continue;
+        }
+
+        let is_ruined = i % 3 == 0;
+        let (wall_ref, h) = if is_ruined {
+            (
+                &wall_ruined_variants[(i / 3) % wall_ruined_variants.len()],
+                1.68,
+            )
+        } else {
+            (&wall_tall, 2.35)
+        };
+        let wall_r = ARENA_RADIUS + 0.45;
+        let pos = Vec3::new(theta.sin() * wall_r, h * 0.5, theta.cos() * wall_r);
+        let rot = Quat::from_rotation_y(theta);
+        parapet_pillar_batch.push_mesh(
+            wall_ref,
+            Transform::from_translation(pos).with_rotation(rot),
+        );
+
+        if !is_ruined {
+            parapet_basalt_batch.push_mesh(
+                &coping_mesh,
+                Transform::from_xyz(theta.sin() * wall_r, h + 0.12, theta.cos() * wall_r)
+                    .with_rotation(rot),
+            );
+            let base_xz = Vec3::new(theta.sin() * wall_r, 0.0, theta.cos() * wall_r);
+            for s in -2..=2 {
+                let local_x = s as f32 * 1.05;
+                let world_off = rot * Vec3::new(local_x, h + 0.78, 0.0);
+                let tip_off = rot * Vec3::new(local_x, h + 1.44, 0.0);
+                ironwork_batch.push_mesh(
+                    &spear_mesh,
+                    Transform::from_translation(base_xz + world_off),
+                );
+                ironwork_batch
+                    .push_mesh(&spear_tip, Transform::from_translation(base_xz + tip_off));
+            }
+        }
+
+        if i % 2 == 0 {
+            let b_r = ARENA_RADIUS + 0.88;
+            parapet_basalt_batch.push_mesh(
+                &buttress_mesh,
+                Transform::from_xyz(theta.sin() * b_r, 1.8, theta.cos() * b_r).with_rotation(rot),
+            );
+            parapet_pillar_batch.push_mesh(
+                &buttress_cap,
+                Transform::from_xyz(theta.sin() * b_r, 3.72, theta.cos() * b_r).with_rotation(rot),
+            );
+        }
+    }
+
+    // Towering North Ruined Cathedral Apse
+    let apse_z = -(ARENA_RADIUS + 0.65);
+    let apse_pier_mesh = build_fluted_gothic_pillar_mesh(0.86, 10.5);
+    let apse_arch_center = build_gothic_pointed_arch_mesh(3.1, 4.4, 0.95, 1.55);
+    let apse_arch_side = build_gothic_pointed_arch_mesh(2.1, 3.1, 0.78, 1.35);
+    for x in [-7.6_f32, -3.2, 3.2, 7.6] {
+        pillars_pillar_batch.push_mesh(&apse_pier_mesh, Transform::from_xyz(x, 0.0, apse_z));
+    }
+    pillars_pillar_batch.push_mesh(&apse_arch_center, Transform::from_xyz(0.0, 9.2, apse_z));
+    for side in [-1.0_f32, 1.0_f32] {
+        pillars_basalt_batch.push_mesh(
+            &apse_arch_side,
+            Transform::from_xyz(side * 5.4, 8.2, apse_z),
+        );
+    }
+    let rose_ring = with_tangents(Torus::new(1.81, 2.29).into());
+    pillars_basalt_batch.push_mesh(
+        &rose_ring,
+        Transform::from_xyz(0.0, 11.4, apse_z).with_rotation(Quat::from_rotation_x(FRAC_PI_2)),
+    );
+
+    // Towering weathered hooded Gothic guardian statues flanking the North Cathedral Apse
+    let guardian_statue = build_weathered_gothic_statue_mesh(WORLD_STONE_TILE_M);
+    for &side in &[-1.0_f32, 1.0_f32] {
+        pillars_basalt_batch.push_mesh(
+            &guardian_statue,
+            Transform::from_xyz(side * 5.2, 0.0, apse_z + 2.35)
+                .with_rotation(Quat::from_rotation_y(-side * 0.24)),
+        );
+    }
+
+    // Weathered Gothic stone sarcophagi tucked into 4 outer parapet alcoves (well outside combat floor)
+    let sarcophagus_mesh = build_gothic_sarcophagus_mesh(WORLD_STONE_TILE_M);
+    for &alcove_deg in &[58.0_f32, 122.0, 238.0, 302.0] {
+        let theta = alcove_deg.to_radians();
+        let r = ARENA_RADIUS - 2.05;
+        let sx = theta.sin() * r;
+        let sz = theta.cos() * r;
+        pillars_basalt_batch.push_mesh(
+            &sarcophagus_mesh,
+            Transform::from_xyz(sx, 0.0, sz)
+                .with_rotation(Quat::from_rotation_y(theta + FRAC_PI_2)),
+        );
+    }
+
+    // Eight Sculpted Fluted Gothic Compound Pillars, plinths, capitals, iron bands, crowns & rubble
+    let plinth_lower = build_beveled_stone_block_mesh(
+        Vec3::new(PILLAR_RADIUS * 2.58, 0.54, PILLAR_RADIUS * 2.58),
+        0.08,
+        WORLD_STONE_TILE_M,
+    );
+    let plinth_upper = build_beveled_stone_block_mesh(
+        Vec3::new(PILLAR_RADIUS * 2.18, 0.44, PILLAR_RADIUS * 2.18),
+        0.07,
+        WORLD_STONE_TILE_M,
+    );
+    let capital_collar = build_pillar_capital_collar_mesh(PILLAR_RADIUS, WORLD_STONE_TILE_M);
+    let iron_band =
+        with_tangents(Torus::new(PILLAR_RADIUS * 1.04 - 0.08, PILLAR_RADIUS * 1.04 + 0.08).into());
+    let fallen_drum = build_fluted_gothic_pillar_mesh(PILLAR_RADIUS * 0.82, 1.65);
+    let rubble_meshes: Vec<Mesh> = (0..4_u32)
+        .map(|seed| build_rubble_cluster_mesh(seed, WORLD_STONE_TILE_M))
+        .collect();
+
+    for (i, p) in pillar_positions().into_iter().enumerate() {
+        let broken_h = PILLAR_HEIGHT + 1.4 - ((i * 3) % 4) as f32 * 0.95;
+        let shaft_mesh = build_fluted_gothic_pillar_mesh(PILLAR_RADIUS, broken_h);
+        let crown_mesh = build_broken_pillar_crown_mesh(PILLAR_RADIUS * 1.02, i as u32);
+
+        pillars_basalt_batch.push_mesh(&plinth_lower, Transform::from_xyz(p.x, 0.27, p.z));
+        pillars_basalt_batch.push_mesh(&plinth_upper, Transform::from_xyz(p.x, 0.72, p.z));
+        pillars_pillar_batch.push_mesh(&shaft_mesh, Transform::from_xyz(p.x, 0.88, p.z));
+        pillars_basalt_batch.push_mesh(
+            &capital_collar,
+            Transform::from_xyz(p.x, broken_h + 0.44, p.z),
+        );
+        ironwork_batch.push_mesh(&iron_band, Transform::from_xyz(p.x, 2.85, p.z));
+        ironwork_batch.push_mesh(&iron_band, Transform::from_xyz(p.x, 5.25, p.z));
+        pillars_basalt_batch.push_mesh(
+            &crown_mesh,
+            Transform::from_xyz(p.x, broken_h + 0.88, p.z)
+                .with_rotation(Quat::from_rotation_y(i as f32 * 0.9)),
+        );
+
+        let out_dir = Vec3::new(p.x, 0.0, p.z).normalize_or_zero();
+        let tangent = Vec3::new(-out_dir.z, 0.0, out_dir.x);
+        if i % 2 == 1 {
+            let rubble_pos = p + out_dir * 3.1;
+            pillars_pillar_batch.push_mesh(
+                &fallen_drum,
+                Transform::from_xyz(rubble_pos.x, 0.58, rubble_pos.z).with_rotation(
+                    Quat::from_euler(EulerRot::XYZ, FRAC_PI_2 - 0.14, i as f32 * 1.1, 0.22),
+                ),
+            );
+        }
+        let cluster_pos = p + out_dir * 2.55 + tangent * (if i % 2 == 0 { 1.8 } else { -1.9 });
+        pillars_basalt_batch.push_mesh(
+            &rubble_meshes[i % rubble_meshes.len()],
+            Transform::from_xyz(cluster_pos.x, 0.0, cluster_pos.z)
+                .with_rotation(Quat::from_rotation_y(i as f32 * 1.37)),
+        );
+    }
 }
 
 /// Animates warm brazier point-light flicker (throttled to ~20 Hz to avoid per-frame light

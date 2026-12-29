@@ -4,6 +4,7 @@ pub mod foliage;
 mod materials;
 pub mod pbr_sets;
 mod props;
+pub mod scenery;
 pub mod sky;
 pub mod stone_material;
 pub mod vfx_materials;
@@ -31,6 +32,7 @@ pub use crate::arena::materials::{
 };
 pub use crate::arena::pbr_sets::PbrTextureSet;
 use crate::arena::props::{animate_braziers, spawn_arena_visuals};
+use crate::arena::scenery::SceneryMaterials;
 use crate::arena::sky::{
     IblBakeTracker, setup_sanctuary_environment, sync_sanctuary_skybox_and_ibl,
     track_ibl_bake_completion,
@@ -123,6 +125,8 @@ pub struct ArenaMaterials {
     pub cloth_set: Option<PbrTextureSet>,
     pub leather_set: Option<PbrTextureSet>,
     pub wood_set: Option<PbrTextureSet>,
+    /// Modeled scenery surfaces; `None` keeps the procedural masonry and skyline.
+    pub scenery: Option<SceneryMaterials>,
     pub hammered_metal_normal: Handle<Image>,
     pub hammered_metal_orm: Handle<Image>,
     pub woven_cloth_normal: Handle<Image>,

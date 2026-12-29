@@ -189,6 +189,28 @@ def scanned_set(folder: str, asset_id: str, size: int) -> list[str]:
     ]
 
 
+def model_set(folder: str, asset_id: str, stem: str, size: int) -> list[str]:
+    """Packs the maps of a downloaded model, whose files are named `<stem>_<map>_<resolution>`."""
+    maps = SOURCE_DIR / "models" / asset_id / "textures"
+
+    def load(kind: str) -> np.ndarray | None:
+        matches = sorted(maps.glob(f"{stem}_{kind}_*k.*"))
+        return load_rgba(matches[-1], size) if matches else None
+
+    color, normal, arm = load("diff"), load("nor_gl"), load("arm")
+    if color is None or normal is None:
+        sys.exit(f"Missing {maps}; run scripts/fetch_assets.py --models first")
+    if arm is None:
+        arm = np.full((size, size, 4), 255, np.uint8)
+        arm[..., 1] = load("rough")[..., 0]
+        arm[..., 2] = 0
+    return [
+        pack(f"{folder}/diffuse", color, "color"),
+        pack(f"{folder}/normal", normal, "normal"),
+        pack(f"{folder}/arm", arm, "data"),
+    ]
+
+
 def composed_set(folder: str, build, cutoff: float) -> list[str]:
     color, normal, arm = build(load_rgba, source)
     return [
@@ -216,6 +238,11 @@ JOBS = {
     + [pack("floor/depth", load_rgba(source("cobblestone_floor_08", "depth"), 1024), "height")],
     "pillars": lambda: scanned_set("pillars", "mossy_stone_wall", 2048),
     "dark_stone": lambda: scanned_set("dark_stone", "seaside_rock", 2048),
+    "fort_wall": lambda: model_set("fort_wall", "modular_fort_01", "modular_fort_01_wall", 2048),
+    "fort_trim": lambda: model_set("fort_trim", "modular_fort_01", "modular_fort_01_trim", 1024),
+    "cliff": lambda: model_set("cliff", "namaqualand_cliff_02", "namaqualand_cliff_02", 1024),
+    "rock": lambda: model_set("rock", "rock_moss_set_01", "rock_moss_set_01", 1024),
+    "statue": lambda: model_set("statue", "gothic_statue", "gothic_statue", 1024),
     "metal": lambda: scanned_set("metal", "rust_coarse_01", 1024),
     "cloth": cloth_set,
     "leather": lambda: scanned_set("leather", "brown_leather", 1024),

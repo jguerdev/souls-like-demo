@@ -15,11 +15,16 @@ and needs no attribution; sources are listed so the files can be rebuilt.
 | `wood/` | Axe haft | [fine_grained_wood](https://polyhaven.com/a/fine_grained_wood) |
 | `foliage/` | Grass, fern, and ivy atlas, composed in `scripts/texture_composites.py` | [grass_medium_02](https://polyhaven.com/a/grass_medium_02), [fern_02](https://polyhaven.com/a/fern_02), [nettle_plant](https://polyhaven.com/a/nettle_plant) |
 | `banner/` | Sanctuary banners: the linen scan plus an original sigil, stains, and tears made in `scripts/texture_composites.py` | [rough_linen](https://polyhaven.com/a/rough_linen) |
+| `fort_wall/`, `fort_trim/` | Perimeter walls, towers, and walkway walls | [modular_fort_01](https://polyhaven.com/a/modular_fort_01) |
+| `cliff/` | Cliffs and mountains | [namaqualand_cliff_02](https://polyhaven.com/a/namaqualand_cliff_02) |
+| `rock/` | Rubble | [rock_moss_set_01](https://polyhaven.com/a/rock_moss_set_01) |
+| `statue/` | Statues behind the apse | [gothic_statue](https://polyhaven.com/a/gothic_statue) |
 
 ## Rebuilding
 
 ```bash
 python3 scripts/fetch_assets.py       # downloads the sources into target/asset_sources/
+python3 scripts/fetch_assets.py --models  # model sources, for fort_*, cliff, rock, and statue
 pip install numpy pillow zstandard etcpak
 python3 scripts/optimize_textures.py  # packs them; pass folder names to rebuild only those
 ```

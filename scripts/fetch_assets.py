@@ -4,7 +4,7 @@ Idempotent CC0 asset fetcher for Ashbound.
 
 Downloads:
 1. Poly Haven CC0 PBR texture sources (into target/asset_sources/, packed afterwards by
-   optimize_textures.py) & dusk/moonlit HDRI via the official Poly Haven REST API
+   optimize_textures.py) & dusk HDRI via the official Poly Haven REST API
    (https://api.polyhaven.com).
 2. Free CC0 rigged humanoid/knight GLB models (validated for glTF binary magic
    header and inspected for animation clip names).
@@ -12,6 +12,8 @@ Downloads:
 Zero-fragility guarantee: if offline or any remote endpoint is unreachable,
 the script logs a clear warning and exits 0; the game falls back seamlessly to
 procedural PBR textures and articulated armored rigs.
+
+With `--models` it instead downloads the model sources for build_environment_models.py.
 """
 
 from __future__ import annotations
@@ -114,6 +116,36 @@ def fetch_texture_source(asset_id: str, resolution: str) -> bool:
     return ok
 
 
+# Poly Haven models cut down by `build_environment_models.py`, with the texture resolution to fetch.
+MODEL_SOURCES: dict[str, str] = {
+    "modular_fort_01": "2k",
+    "gothic_statue": "1k",
+    "rock_moss_set_01": "1k",
+    "namaqualand_cliff_02": "1k",
+    "tree_small_02": "1k",
+    "island_tree_01": "1k",
+}
+
+
+def fetch_model_source(asset_id: str, resolution: str) -> bool:
+    """Downloads one glTF model with its textures into target/asset_sources/models/<asset_id>/."""
+    try:
+        manifest = http_get_json(f"https://api.polyhaven.com/files/{asset_id}")
+        entry = manifest["gltf"][resolution]["gltf"]
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError) as exc:
+        print(f"[warn] Poly Haven model lookup failed for {asset_id}: {exc}")
+        return False
+    folder = (SOURCE_DIR / "models" / asset_id).resolve()
+    ok = download_file(entry["url"], folder / f"{asset_id}.gltf")
+    for relative, part in entry["include"].items():
+        dest = (folder / relative).resolve()
+        if not dest.is_relative_to(folder):
+            print(f"[warn] {asset_id} lists a file outside its folder: {relative}")
+            return False
+        ok &= download_file(part["url"], dest)
+    return ok
+
+
 def fetch_polyhaven_hdri(candidates: list[str], out_name: str) -> bool:
     for asset_id in candidates:
         api_url = f"https://api.polyhaven.com/files/{asset_id}"
@@ -136,7 +168,7 @@ def fetch_polyhaven_hdri(candidates: list[str], out_name: str) -> bool:
                 if download_file(entry["url"], dest):
                     print(f"[info] Poly Haven HDRI '{asset_id}' -> {dest.relative_to(ROOT_DIR)}")
                     return True
-    print("[warn] Could not fetch HDRI; procedural moonlit lighting fallback will be used.")
+    print("[warn] Could not fetch HDRI; the procedural sky fallback will be used.")
     return False
 
 
@@ -223,12 +255,16 @@ def verify_voice_assets() -> None:
 
 
 def main() -> int:
+    if "--models" in sys.argv[1:]:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            fetched = list(pool.map(lambda item: fetch_model_source(*item), MODEL_SOURCES.items()))
+        return 0 if all(fetched) else 1
     print("=== Ashbound CC0 Asset Fetcher ===")
     with ThreadPoolExecutor(max_workers=6) as pool:
         fetched = list(pool.map(lambda item: fetch_texture_source(*item), TEXTURE_SOURCES.items()))
     if all(fetched):
         print("[info] Run scripts/optimize_textures.py to pack the sources into assets/textures/")
-    fetch_polyhaven_hdri(["kloppenheim_02", "moonless_golf"], "dusk_sky")
+    fetch_polyhaven_hdri(["kloppenheim_07_puresky"], "dusk_sky")
     fetch_cc0_models()
     verify_voice_assets()
     print("=== Asset fetch complete ===")

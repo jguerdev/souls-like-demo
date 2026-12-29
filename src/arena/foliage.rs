@@ -528,7 +528,8 @@ pub fn build_hanging_ivy_vine_mesh(width: f32, drop_len: f32, seed: u32) -> Mesh
             let y = -t * len;
             let z_bow = 0.04 + (t * PI).sin() * 0.14 + t * 0.08;
             let x_wiggle = x_off + (t * 4.5 + s + fst * 2.0).sin() * width * 0.14;
-            let w_scale = 1.0 - t * 0.32;
+            // Strands start narrow where they root, so no straight edge shows at the top.
+            let w_scale = (0.3 + t * 2.8).min(1.0) * (1.0 - t * 0.32);
             let n = Vec3::new(0.0, 0.22, 0.97).normalize().to_array();
             positions.push([x_wiggle - hw * w_scale, y, z_bow]);
             positions.push([x_wiggle + hw * w_scale, y, z_bow]);
@@ -599,11 +600,31 @@ pub fn build_tattered_banner_mesh(width: f32, height: f32) -> Mesh {
     with_tangents(mesh)
 }
 
+/// Anchors of the vines over the coping of the procedural perimeter walls.
+pub fn procedural_wall_ivy() -> Vec<Transform> {
+    (0..40_usize)
+        .step_by(4)
+        .map(|i| (i, (i as f32 / 40.0) * TAU + 0.08))
+        // Both gateways stay clear.
+        .filter(|(_, theta)| theta.cos().abs() <= 0.96)
+        .map(|(i, theta)| {
+            let radius = ARENA_RADIUS - 0.12;
+            let y = if i % 8 == 0 { 2.28 } else { 1.62 };
+            Transform::from_xyz(theta.sin() * radius, y, theta.cos() * radius)
+                .with_rotation(Quat::from_rotation_y(theta + PI))
+        })
+        .collect()
+}
+
 /// Populates batched static foliage meshes (primary overgrowth tier 0, dense secondary tier 1),
 /// tattered sanctuary banners, and banner wrought-iron hanging rods into the provided batchers.
 /// All foliage stays strictly around pillar bases, rubble piles, and the outer parapet rim so
 /// the playable inner combat floor remains completely clear.
+///
+/// `wall_ivy` holds the anchors of the vines on the perimeter walls, whose height depends on the
+/// walls in use.
 pub fn populate_sanctuary_foliage_and_banners(
+    wall_ivy: &[Transform],
     foliage_primary: &mut StaticMeshBatcher,
     foliage_dense: &mut StaticMeshBatcher,
     banners_batch: &mut StaticMeshBatcher,
@@ -685,17 +706,9 @@ pub fn populate_sanctuary_foliage_and_banners(
         } else {
             foliage_dense.push_mesh(&grass_small, tf);
         }
-
-        // Hanging ivy draping over the inner parapet wall coping every 4th segment
-        if i % 4 == 0 {
-            let wall_r = ARENA_RADIUS - 0.12;
-            let ivy_y = if i % 8 == 0 { 2.28 } else { 1.62 };
-            let ivy_pos = Vec3::new(theta.sin() * wall_r, ivy_y, theta.cos() * wall_r);
-            // Face inward toward arena center (theta + PI)
-            let tf_ivy = Transform::from_translation(ivy_pos)
-                .with_rotation(Quat::from_rotation_y(theta + PI));
-            foliage_primary.push_mesh(&ivy_short, tf_ivy);
-        }
+    }
+    for &anchor in wall_ivy {
+        foliage_primary.push_mesh(&ivy_short, anchor);
     }
 
     // 3. Creeping ivy draping down the towering North Cathedral Apse piers

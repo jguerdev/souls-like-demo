@@ -4,13 +4,17 @@ A mechanics-first, 3D third-person Souls-like single-boss prototype built in **R
 
 ## Quickstart
 
-### 1. Optional: Rebuild the CC0 Textures
-The packed textures ship with the game, and it falls back to procedural ones if any are missing. To rebuild them from the free CC0 Poly Haven sources (listed in [`assets/textures/LICENSES.md`](assets/textures/LICENSES.md)):
+### 1. Optional: Rebuild the CC0 Textures and Scenery
+The packed textures and models ship with the game, and it falls back to procedural ones if any are missing. To rebuild them from the free CC0 Poly Haven sources (listed in [`assets/textures/LICENSES.md`](assets/textures/LICENSES.md)):
 ```bash
 python3 scripts/fetch_assets.py       # downloads into target/asset_sources/
 pip install numpy pillow zstandard etcpak
 python3 scripts/optimize_textures.py  # packs BC7/BC5 KTX2 files into assets/textures/
+
+python3 scripts/fetch_assets.py --models  # sources of the environment models
+blender -b --factory-startup -P scripts/build_environment_models.py
 ```
+Model sources and licenses are in [`assets/models/environment/LICENSES.md`](assets/models/environment/LICENSES.md).
 
 ### 2. Play (Fast Incremental Link with `lld` + `dev_dynamic`)
 ```bash
